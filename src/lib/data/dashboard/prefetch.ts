@@ -1,10 +1,6 @@
 import { selectedClubId } from '$lib/club-context';
 import { getPublicClub, getPublicRoster } from './club';
-import {
-	getPublicSessionHistory,
-	getPublicSessionMatches,
-	getPublicSessionAttendance
-} from './history';
+import { getPublicSessionHistory, getPublicSessionMatches } from './history';
 import { getPublicFundActivity, getPublicFundSummary } from './fund';
 import { getPublicPlayerProfile, getPublicPlayerRecentSessions } from './players';
 
