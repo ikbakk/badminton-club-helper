@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { applyRatingSet, RATING_VERSION } from '$lib/domain/rating';
 import {
 	checkInDemoPlayers,
 	completeDemoSet,
 	correctDemoSet,
+	demoKokShares,
 	DEMO_STORAGE_KEY,
 	finishDemoTie,
 	freshDemoState,
@@ -77,5 +79,55 @@ describe('browser demo session', () => {
 		expect(completeDemoSet(state, 'demo-match-1', 21, 18)).toBe(true);
 		expect(finishDemoTie(state, 'demo-match-1')).toBe(true);
 		expect(state.completedMatches).toBe(1);
+	});
+
+	it('rates a completed set with the same domain model the server uses', () => {
+		const state = sampleMatchDemoState();
+		const before = Object.fromEntries(
+			state.participants.map((player) => [
+				player.id,
+				{ rating: player.rating, sigma: player.uncertainty }
+			])
+		);
+		const lineup = state.activeMatches[0].sets[0].players;
+		const expected = applyRatingSet(
+			RATING_VERSION,
+			lineup.map((player) => ({
+				id: player.id,
+				rating: before[player.id].rating,
+				sigma: before[player.id].sigma,
+				games: 0
+			})),
+			{
+				teamA: [lineup[0].id, lineup[1].id],
+				teamB: [lineup[2].id, lineup[3].id],
+				scoreA: 21,
+				scoreB: 18
+			}
+		);
+		expect(completeDemoSet(state, 'demo-match-1', 21, 18)).toBe(true);
+		for (const next of expected.ratings) {
+			const player = state.participants.find((item) => item.id === next.id)!;
+			expect(player.rating).toBeCloseTo(next.rating, 10);
+			expect(player.uncertainty).toBeCloseTo(next.sigma, 10);
+		}
+		expect(state.participants[0].rating).toBeGreaterThan(1200);
+		expect(state.participants[2].rating).toBeLessThan(1200);
+	});
+
+	it('splits kok across completed set appearances only, with whole-rupiah totals', () => {
+		const state = sampleMatchDemoState();
+		state.kokByMatch['demo-match-1'] = 5;
+		expect(demoKokShares(state, 3000)).toEqual([
+			{ player_id: 'demo-0', kok_amount: 3750 },
+			{ player_id: 'demo-1', kok_amount: 3750 },
+			{ player_id: 'demo-2', kok_amount: 3750 },
+			{ player_id: 'demo-3', kok_amount: 3750 }
+		]);
+	});
+
+	it('charges no kok for a match whose count is not recorded', () => {
+		const state = sampleMatchDemoState();
+		expect(demoKokShares(state, 3000)).toEqual([]);
 	});
 });

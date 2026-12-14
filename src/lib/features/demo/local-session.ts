@@ -1,6 +1,8 @@
 import type { ActiveMatch, LiveSession, MatchSet } from '$lib/data/live';
 import type { Participant, ParticipantStatus } from '$lib/domain/types';
 import { recommendNextPlayers } from '$lib/domain/rotation';
+import { applyRatingSet, RATING_VERSION, type RatingState } from '$lib/domain/rating';
+import { kokShares, type ChargeMatch } from '$lib/domain/finance/session-charges';
 
 export const DEMO_STORAGE_KEY = 'courtside:demo-session:v4';
 export const DEMO_CLUB_ID = 'demo';
@@ -301,6 +303,60 @@ export function correctDemoSet(
 	return true;
 }
 
+/** Kok split uses the same domain rule as the server: completed set appearances only. */
+export function demoKokShares(state: DemoState, price: number) {
+	const matches: ChargeMatch[] = [...state.completed, ...state.activeMatches].map((match) => ({
+		id: match.id,
+		kokCount: state.kokByMatch[match.id] ?? null,
+		sets: match.sets
+			.filter((set) => set.status === 'COMPLETED')
+			.map((set) => ({ players: set.players.map((player) => ({ id: player.id })) }))
+	}));
+	return [...kokShares(matches, price)].map(([player_id, kok_amount]) => ({
+		player_id,
+		kok_amount
+	}));
+}
+
+/**
+ * Applies the same Algorithm 2 update the server applies to a completed set,
+ * using the domain rating model. Demo players' rating and uncertainty are
+ * kept on the participant state, as the roster shows them.
+ */
+function rateDemoSet(state: DemoState, set: MatchSet) {
+	const teamOf = (side: 'A' | 'B') =>
+		set.players.filter((player) => player.team === side).map((player) => player.id);
+	const teamA = teamOf('A');
+	const teamB = teamOf('B');
+	if (
+		teamA.length !== 2 ||
+		teamB.length !== 2 ||
+		set.teamAScore === null ||
+		set.teamBScore === null
+	)
+		return;
+	const byId = new Map(state.participants.map((player) => [player.id, player]));
+	const ids = [...teamA, ...teamB];
+	if (ids.some((id) => !byId.has(id))) return;
+	const ratings: RatingState[] = ids.map((id) => ({
+		id,
+		rating: byId.get(id)!.rating,
+		sigma: byId.get(id)!.uncertainty,
+		games: 0
+	}));
+	const result = applyRatingSet(RATING_VERSION, ratings, {
+		teamA: [teamA[0], teamA[1]],
+		teamB: [teamB[0], teamB[1]],
+		scoreA: set.teamAScore,
+		scoreB: set.teamBScore
+	});
+	for (const next of result.ratings) {
+		const player = byId.get(next.id)!;
+		player.rating = next.rating;
+		player.uncertainty = next.sigma;
+	}
+}
+
 export function completeDemoSet(state: DemoState, matchId: string, a: number, b: number) {
 	const match = state.activeMatches.find((item) => item.id === matchId);
 	const set = match && activeSet(match);
@@ -309,6 +365,7 @@ export function completeDemoSet(state: DemoState, matchId: string, a: number, b:
 	set.status = 'COMPLETED';
 	set.teamAScore = a;
 	set.teamBScore = b;
+	rateDemoSet(state, set);
 	for (const player of set.players)
 		state.participants.find((item) => item.id === player.id)!.setsPlayed += 1;
 	if (set.setNumber === 1) {

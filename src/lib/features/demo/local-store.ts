@@ -1,5 +1,6 @@
 import type { LiveSessionSnapshot } from '$lib/data/live';
 import {
+	demoKokShares,
 	DEMO_CLUB_ID,
 	DEMO_CLUB_NAME,
 	DEMO_STORAGE_KEY,
@@ -63,18 +64,7 @@ export function localDemoRoster() {
 }
 
 export function localDemoKokShares(price: number) {
-	const state = readLocalDemo();
-	const amounts = new Map<string, number>();
-	for (const match of [...state.completed, ...state.activeMatches]) {
-		const cost = (state.kokByMatch[match.id] ?? 0) * price;
-		const players = [
-			...new Set(match.sets.flatMap((set) => set.players.map((player) => player.id)))
-		];
-		if (!players.length) continue;
-		for (const playerId of players)
-			amounts.set(playerId, (amounts.get(playerId) ?? 0) + cost / players.length);
-	}
-	return [...amounts].map(([player_id, amount]) => ({ player_id, kok_amount: Math.round(amount) }));
+	return demoKokShares(readLocalDemo(), price);
 }
 
 export function localDemoCommand(name: string, args: Record<string, unknown>) {
