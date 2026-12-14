@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { evaluateSession } from '../src/lib/domain/session-evaluation';
-import { pbNewbieSessionFixture } from '../src/lib/domain/session-evaluation.fixture';
+import { pbNewbieSessionFixture } from '../src/lib/test-fixtures/pb-newbie-session.fixture';
 import { seedSupabaseAuthCookie } from './helpers/supabase-auth';
 
 const sessionId = 'history-evaluation-e2e';

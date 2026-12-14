@@ -1,6 +1,6 @@
 # Courtside
 
-Courtside is a mobile-first helper for casual badminton clubs running one court per club. PB NEWBIE is one existing club. Members use a public link to view club and court state; signed-in Club Admins run sessions and manage club operations. It is a club tool, not a tournament system or payment gateway.
+Courtside is a mobile-first helper for casual badminton clubs. A session uses one or more courts from a shared READY pool. PB NEWBIE is one existing club. Members use a public link to view club and court state; signed-in Club Admins run sessions and manage club operations. It is a club tool, not a tournament system or payment gateway.
 
 See [Public product entry](docs/public-product-entry.md) for club URLs, signup, and the required migration before release.
 
@@ -76,7 +76,7 @@ Install the Playwright browser once with `npx playwright install chromium`. Run 
 
 ## Source-of-truth documentation
 
-- [Product scope and invariants](PRODUCT.md) · [Visual direction](DESIGN.md)
+- [Codebase map](docs/codebase-map.md) · [Product scope and invariants](PRODUCT.md) · [Visual direction](DESIGN.md)
 - [Architecture and authority](docs/architecture.md) · [Session domain](docs/session-domain.md) · [Finance](docs/finance.md)
 - [Algorithm 1 — Smart Rotation](docs/algorithm-1-smart-rotation.md) · [Algorithm 2 — ratings and pairing](docs/algorithm-2-rating-pairing.md)
 - [Real-session validation](docs/real-session-validation.md) · [Roadmap](docs/roadmap.md)

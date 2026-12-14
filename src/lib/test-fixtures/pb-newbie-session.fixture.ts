@@ -1,4 +1,4 @@
-import type { SessionEvaluationInput } from './session-evaluation';
+import type { SessionEvaluationInput } from '$lib/domain/session-evaluation';
 
 const ids = Array.from({ length: 12 }, (_, index) => `pb-${String(index + 1).padStart(2, '0')}`);
 const lineups = [ids.slice(0, 4), ids.slice(4, 8), ids.slice(8, 12)];

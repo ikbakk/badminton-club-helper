@@ -20,6 +20,8 @@ Courtside is a public product for badminton clubs. Sessions can use one or more 
 
 ## Where to look
 
+- Folder-by-folder map and request flows: `docs/codebase-map.md`
+
 - Product/design: `PRODUCT.md`, `DESIGN.md`
 - Domain: `src/lib/domain/`; live orchestration: `src/lib/features/live/`
 - Trusted persistence/server endpoints: `src/lib/server/`, `src/routes/api/`, and `supabase/migrations/`

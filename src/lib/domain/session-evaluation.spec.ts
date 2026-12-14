@@ -4,7 +4,7 @@ import {
 	readyHistoryIsComplete,
 	type SessionEvaluationInput
 } from './session-evaluation';
-import { pbNewbieSessionFixture } from './session-evaluation.fixture';
+import { pbNewbieSessionFixture } from '$lib/test-fixtures/pb-newbie-session.fixture';
 
 const fixture: SessionEvaluationInput = {
 	sessionId: 'session',
