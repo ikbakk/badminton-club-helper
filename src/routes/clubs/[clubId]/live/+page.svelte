@@ -2,45 +2,46 @@
 	import { liveOptions } from '$lib/data/navigation-queries';
 	import { browser } from '$app/environment';
 	import { onDestroy, untrack } from 'svelte';
-	import { goto, invalidateAll } from '$app/navigation';
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { selectedClubId } from '$lib/club-context';
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import LiveSessionPanel from '$lib/components/live/LiveSessionPanel.svelte';
 	import AppButton from '$lib/components/ui/AppButton.svelte';
 	import CheckInSheet from '$lib/components/live/CheckInSheet.svelte';
-	import LoadingSkeleton from '$lib/components/ui/LoadingSkeleton.svelte';
-	import CourtDialog from '$lib/components/ui/CourtDialog.svelte';
 	import AppShell from '$lib/components/ui/AppShell.svelte';
-	import {
-		hasLegacyBrowserSession,
-		migrateLegacyBrowserSession,
-		signInWithPassword
-	} from '$lib/auth';
+	import AdminLoginDialog from '$lib/components/live/AdminLoginDialog.svelte';
+	import LiveLoadingState from '$lib/components/live/LiveLoadingState.svelte';
+	import KokMatchesPanel from '$lib/components/live/KokMatchesPanel.svelte';
+	import UnconfirmedRecaps from '$lib/components/live/UnconfirmedRecaps.svelte';
+	import RosterTab from '$lib/components/live/RosterTab.svelte';
+	import HistoryTab from '$lib/components/live/HistoryTab.svelte';
+	import FundTab from '$lib/components/live/FundTab.svelte';
+	import PlayerStatusDialog from '$lib/components/live/PlayerStatusDialog.svelte';
+	import EndSessionDialog from '$lib/components/live/EndSessionDialog.svelte';
+	import KokCountDialog from '$lib/components/live/KokCountDialog.svelte';
 	import { setCachedClub } from '$lib/auth-state.svelte';
 	import {
 		addPlayer,
-		getClub,
 		getPublicClub,
 		getPublicFundSummary,
 		getPublicRoster,
 		getPublicSessionHistory,
 		invalidatePublicData,
-		getRoster,
 		startSession,
-		type Club,
 		type PublicFundSummary,
-		type PublicSessionHistory,
-		type RosterPlayer
+		type PublicSessionHistory
 	} from '$lib/data/dashboard';
+	import { AdminAccess } from '$lib/features/live/admin-access.svelte';
 	import { LiveController } from '$lib/features/live/live-controller.svelte';
 	import {
 		emptyLiveSessionSnapshot,
+		getSessionKokMatches,
 		liveSessionQueryKey,
+		recordMatchKok,
 		subscribeToLiveUpdates,
 		type LiveSessionSnapshot
 	} from '$lib/data/live';
-	import { getSessionKokMatches, recordMatchKok } from '$lib/data/live';
 	import type { Participant, ParticipantStatus } from '$lib/domain/types';
 	import { isDemoClub } from '$lib/features/demo/local-store';
 	import { supabase } from '$lib/supabase';
@@ -90,12 +91,6 @@
 	);
 	let liveSnapshot: LiveSessionSnapshot = $derived(liveQuery.data ?? emptyLiveSessionSnapshot);
 	let tab = $state<Tab>('live');
-	let email = $state('');
-	let password = $state('');
-	let userEmail = $state<string | null>(untrack(() => data.userEmail));
-	let club = $state<Club | null>(untrack(() => data.club));
-	const initialUserEmail = untrack(() => data.userEmail);
-	const initialAuthAccessState = untrack(() => data.authAccessState);
 	let publicClub = $state<{ id: string; name: string } | null>(
 		untrack(() => data.initialPublicClub)
 	);
@@ -104,64 +99,50 @@
 	);
 	let publicHistory = $state<PublicSessionHistory[]>(untrack(() => data.initialHistory));
 	let fundSummary = $state<PublicFundSummary | null>(null);
-	let roster = $state<RosterPlayer[]>(untrack(() => data.roster));
-	let live = new LiveController(
-		(message) => toast.error(message),
-		queryClient,
-		(action, invalidateLive, waitForRefresh) =>
-			liveCommandMutation.mutateAsync({ action, invalidateLive, waitForRefresh }),
-		scopedLiveQueryKey
-	);
-	live.setAdminAuthorized(Boolean(untrack(() => data.club?.is_club_admin)));
-	let session = $derived(liveSnapshot.session);
-	let participants = $derived(liveSnapshot.participants);
-	let activeMatches = $derived(liveSnapshot.activeMatches);
-	let activeMatch = $derived(activeMatches[0] ?? null);
 	let online = $state(true);
 	let playerName = $state('');
-	let adminLoginOpen = $state(false);
-	let authAccessState = $state<'idle' | 'signing-in' | 'checking' | 'ready' | 'denied' | 'error'>(
-		untrack(() => data.authAccessState)
-	);
-	let manualAuthInProgress = false;
 	let showCheckIn = $state(false);
 	let showEndSession = $state(false);
 	let kokMatchId = $state<string | null>(null);
 	let kokCount = $state('');
 	let savingKok = $state(false);
 	let selectedParticipant = $state<Participant | null>(null);
-	let pending = $derived(live.pending);
 
-	function notify(message: string) {
-		toast(message);
-	}
-
-	$effect(() => {
-		const initial = data;
-		userEmail = initial.userEmail;
-		club = initial.club;
-		roster = initial.roster;
-		authAccessState = initial.authAccessState;
-		live.setAdminAuthorized(Boolean(initial.club?.is_club_admin));
-		if (browser) setCachedClub(initial.club);
+	const live = new LiveController(
+		(message) => toast.error(message),
+		queryClient,
+		(action, invalidateLive, waitForRefresh) =>
+			liveCommandMutation.mutateAsync({ action, invalidateLive, waitForRefresh }),
+		scopedLiveQueryKey
+	);
+	const access = new AdminAccess(clubId, live, notify, notifyError, {
+		userEmail: untrack(() => data.userEmail),
+		club: untrack(() => data.club),
+		roster: untrack(() => data.roster),
+		authAccessState: untrack(() => data.authAccessState)
 	});
 
-	function notifyError(error: unknown, fallback: string) {
-		const message =
-			error instanceof Error
-				? error.message
-				: error &&
-					  typeof error === 'object' &&
-					  'message' in error &&
-					  typeof error.message === 'string'
-					? error.message
-					: fallback;
-		toast.error(message);
-	}
-
-	let displayName = $derived(club?.name ?? publicClub?.name ?? 'Klub');
-	let canManageLive = $derived(Boolean(userEmail && club?.is_club_admin));
+	let session = $derived(liveSnapshot.session);
+	let participants = $derived(liveSnapshot.participants);
+	let activeMatches = $derived(liveSnapshot.activeMatches);
+	let activeMatch = $derived(activeMatches[0] ?? null);
+	let pending = $derived(live.pending);
+	let displayName = $derived(access.club?.name ?? publicClub?.name ?? 'Klub');
+	let canManageLive = $derived(Boolean(access.userEmail && access.club?.is_club_admin));
 	let checkedInIds = $derived(new Set(participants.map((participant) => participant.id)));
+	let suggestedPlayers = $derived.by(() => {
+		void liveSnapshot;
+		const recommendation = live.nextRecommendation;
+		return (
+			recommendation?.selectedPlayerIds.map(
+				(id) => participants.find((player) => player.id === id)?.name ?? id
+			) ?? []
+		);
+	});
+	let unconfirmedRecaps = $derived(
+		publicHistory.filter((item) => item.closed_at && item.fee_per_person === null)
+	);
+
 	const kokMatchesQueryKey = ['live', 'session-kok-matches', clubId];
 	const kokMatchesQuery = createQuery(() => ({
 		queryKey: [...kokMatchesQueryKey, session?.id],
@@ -178,18 +159,33 @@
 				kokMatches.some((match) => match.kok_count === null))
 		)
 	);
+
+	function notify(message: string) {
+		toast(message);
+	}
+
+	function notifyError(error: unknown, fallback: string) {
+		const message =
+			error instanceof Error
+				? error.message
+				: error &&
+					  typeof error === 'object' &&
+					  'message' in error &&
+					  typeof error.message === 'string'
+					? error.message
+					: fallback;
+		toast.error(message);
+	}
+
+	$effect(() => {
+		access.syncFrom(data);
+	});
+
 	function openKokMatch(matchId: string, count: number | null) {
 		kokMatchId = matchId;
 		kokCount = count === null ? '' : String(count);
 	}
-	const participantStatusLabel: Record<ParticipantStatus, string> = {
-		READY: 'Siap',
-		PLAYING: 'Sedang main',
-		RESTING: 'Istirahat',
-		AWAY: 'Sebentar pergi',
-		OUT: 'Selesai main',
-		LEFT: 'Sudah pulang'
-	};
+
 	async function refreshLive() {
 		await live.refresh();
 	}
@@ -219,24 +215,6 @@
 		);
 	});
 
-	async function refreshAccount(showAccessCheck = true) {
-		if (showAccessCheck) authAccessState = 'checking';
-		try {
-			const access = await getClub(clubId);
-			if (disposed) return undefined;
-			club = access;
-			setCachedClub(club);
-			roster = club ? await getRoster(club.id) : [];
-			live.setAdminAuthorized(Boolean(club?.is_club_admin));
-			if (showAccessCheck) authAccessState = club?.is_club_admin ? 'ready' : 'denied';
-			return club;
-		} catch (error) {
-			if (showAccessCheck) authAccessState = 'error';
-			notifyError(error, 'Data klub belum bisa dimuat. Coba lagi.');
-			return undefined;
-		}
-	}
-
 	async function refreshPublic() {
 		const club = await getPublicClub();
 		if (!club) {
@@ -253,61 +231,24 @@
 		publicRoster = club ? await getPublicRoster(club.id) : [];
 	}
 
-	async function passwordLogin() {
-		manualAuthInProgress = true;
-		authAccessState = 'signing-in';
-		try {
-			await signInWithPassword(email, password);
-			userEmail = email.trim();
-			password = '';
-			const access = await refreshAccount();
-			if (access?.is_club_admin) {
-				adminLoginOpen = false;
-				notify('Berhasil masuk sebagai admin.');
-			}
-		} catch (error) {
-			authAccessState = 'idle';
-			notifyError(error, 'Tidak bisa masuk. Periksa email dan kata sandi, lalu coba lagi.');
-		} finally {
-			manualAuthInProgress = false;
-		}
-	}
-
-	async function retryAdminAccess() {
-		const access = await refreshAccount();
-		if (access?.is_club_admin) {
-			adminLoginOpen = false;
-			notify('Berhasil masuk sebagai admin.');
-		}
-	}
-
 	async function createPlayer() {
-		if (!club || !playerName.trim()) return;
+		if (!access.club || !playerName.trim()) return;
 		try {
-			await addPlayer(club.id, playerName);
+			await addPlayer(access.club.id, playerName);
 			playerName = '';
-			await refreshAccount(false);
+			await access.refreshAccount(false);
 		} catch (error) {
 			notifyError(error, 'Pemain belum bisa ditambahkan. Coba lagi.');
 		}
 	}
 
-	let suggestedPlayers = $derived.by(() => {
-		void liveSnapshot;
-		const recommendation = live.nextRecommendation;
-		return (
-			recommendation?.selectedPlayerIds.map(
-				(id) => participants.find((player) => player.id === id)?.name ?? id
-			) ?? []
-		);
-	});
 	async function createSession(
 		courtCount = 1,
 		mode: 'ASSISTED' | 'MANUAL' = 'ASSISTED',
 		countKok = true
 	) {
-		if (!club?.is_club_admin || !online || pending) return;
-		const selectedClub = club.id;
+		if (!access.club?.is_club_admin || !online || pending) return;
+		const selectedClub = access.club.id;
 		live.pending = 'Memulai sesi…';
 		try {
 			await liveCommandMutation.mutateAsync({
@@ -323,41 +264,10 @@
 		}
 	}
 
-	async function checkInPlayers(playerIds: string[]) {
-		return live.checkInMany(playerIds);
-	}
-
-	async function addGuest(name: string) {
-		await live.addGuest(name);
-	}
-
-	async function substitute(
-		matchId: string,
-		outgoingPlayerId: string,
-		replacementPlayerId: string,
-		outgoingStatus: 'RESTING' | 'OUT' | 'LEFT'
-	) {
-		return live.substitute(matchId, outgoingPlayerId, replacementPlayerId, outgoingStatus);
-	}
-
 	async function setStatus(status: ParticipantStatus) {
 		if (!selectedParticipant?.sessionParticipantId) return;
 		if (await live.setStatus(selectedParticipant.sessionParticipantId, status))
 			selectedParticipant = null;
-	}
-
-	async function beginMatch(
-		teamA: string[],
-		teamB: string[],
-		recommendationId: string | null,
-		pairingAudit?: Parameters<typeof live.startMatch>[3],
-		courtNumber = 1
-	) {
-		return live.startMatch(teamA, teamB, recommendationId, pairingAudit, courtNumber);
-	}
-
-	async function prepareNextMatch() {
-		return live.prepareNextMatch();
 	}
 
 	async function saveSet(matchId: string, teamA: number, teamB: number) {
@@ -377,18 +287,10 @@
 		return saved;
 	}
 
-	async function correctSet(matchId: string, setNumber: 1 | 2 | 3, teamA: number, teamB: number) {
-		return live.correctSet(matchId, setNumber, teamA, teamB);
-	}
-
 	async function stopMatch(matchId: string) {
 		if (!confirm('Batalkan match ini? Set yang sudah selesai tetap tersimpan di riwayat.'))
 			return false;
 		return live.abandon(matchId);
-	}
-
-	async function startDecider(matchId: string) {
-		return live.startSetThree(matchId);
 	}
 
 	async function skipDecider(matchId: string) {
@@ -447,50 +349,16 @@
 		}
 	}
 
-	let disposed = false;
-	let stopAuth: (() => void) | undefined;
-	onDestroy(() => {
-		disposed = true;
-		stopAuth?.();
-	});
+	onDestroy(() => access.dispose());
 
 	if (browser && !isDemoClub(clubId)) {
-		if (!initialUserEmail && hasLegacyBrowserSession()) authAccessState = 'checking';
-		void (async () => {
-			online = navigator.onLine;
-			live.setOnline(online);
+		online = navigator.onLine;
+		live.setOnline(navigator.onLine);
+		access.start(() => {
 			void refreshPublic().catch((error) =>
 				notifyError(error, 'Data klub belum bisa dimuat. Coba lagi.')
 			);
-			if (!initialUserEmail && hasLegacyBrowserSession()) {
-				manualAuthInProgress = true;
-				try {
-					if (await migrateLegacyBrowserSession()) await invalidateAll();
-				} catch (error) {
-					authAccessState = initialAuthAccessState;
-					notifyError(error, 'Sesi lama belum bisa dipindahkan. Masuk kembali sebagai admin.');
-				} finally {
-					manualAuthInProgress = false;
-				}
-			}
-			if (disposed) return;
-			const subscription = supabase?.auth.onAuthStateChange((_event, authSession) => {
-				if (disposed) return;
-				const nextEmail = authSession?.user.email ?? null;
-				if (nextEmail === userEmail) return;
-				userEmail = nextEmail;
-				if (userEmail) {
-					if (!manualAuthInProgress) void refreshAccount();
-				} else {
-					authAccessState = 'idle';
-					setCachedClub(null);
-					club = null;
-					roster = [];
-					live.setAdminAuthorized(false);
-				}
-			});
-			stopAuth = () => subscription?.data.subscription.unsubscribe();
-		})();
+		});
 	}
 </script>
 
@@ -504,164 +372,22 @@
 >
 
 {#snippet headerActions()}
-	{#if userEmail && !isDemoClub(clubId)}<AppButton
+	{#if access.userEmail && !isDemoClub(clubId)}<AppButton
 			class="w-full justify-center"
 			variant="ghost"
 			onclick={signOut}>Keluar</AppButton
 		>{/if}
 {/snippet}
 
-<AppShell current="/live" clubName={displayName} {headerActions} initialClubAccess={club}>
-	{#if adminLoginOpen}
-		<CourtDialog
-			open={adminLoginOpen}
-			title="Masuk sebagai admin"
-			onOpenChange={(open) => (adminLoginOpen = open)}
-			onOpenAutoFocus={(event) => event.preventDefault()}
-		>
-			{#if authAccessState === 'signing-in'}
-				<div class="p-6 text-[#163630]" role="status" aria-live="polite" aria-busy="true">
-					<h2 class="text-2xl font-bold tracking-[-0.04em]">Memeriksa akun</h2>
-					<p class="mt-2 text-sm leading-6 text-[#527169]">
-						Tunggu sebentar, kami sedang mengonfirmasi proses masuk.
-					</p>
-					<div class="mt-5 grid gap-3" aria-hidden="true">
-						<LoadingSkeleton height="1.5rem" />
-						<LoadingSkeleton height="2.75rem" />
-					</div>
-				</div>
-			{:else if authAccessState === 'checking'}
-				<div class="p-6 text-[#163630]" role="status" aria-live="polite" aria-busy="true">
-					<h2 class="text-2xl font-bold tracking-[-0.04em]">Memeriksa akses klub</h2>
-					<p class="mt-2 text-sm leading-6 text-[#527169]">
-						Kamu sudah masuk. Kami sedang memeriksa akses admin ke {displayName}.
-					</p>
-					<div class="mt-5 grid gap-3" aria-hidden="true">
-						<LoadingSkeleton height="1.5rem" />
-						<LoadingSkeleton height="2.75rem" />
-					</div>
-				</div>
-			{:else if authAccessState === 'denied'}
-				<div class="p-6 text-[#163630]">
-					<h2 class="text-2xl font-bold tracking-[-0.04em]">Kamu sudah masuk.</h2>
-					<p class="mt-2 text-sm leading-6 text-[#527169]" role="status">
-						Akun ini belum memiliki akses admin ke {displayName}. Buka daftar klub pada akunmu untuk
-						melihat akses yang tersedia.
-					</p>
-					<div class="mt-5 flex flex-wrap gap-3">
-						<a
-							class="inline-flex min-h-11 items-center font-bold underline"
-							href={resolve('/start')}>Lihat klub saya</a
-						>
-						<AppButton variant="secondary" onclick={() => (adminLoginOpen = false)}
-							>Kembali ke Live</AppButton
-						>
-					</div>
-				</div>
-			{:else if authAccessState === 'error'}
-				<div class="p-6 text-[#163630]" role="alert">
-					<h2 class="text-2xl font-bold tracking-[-0.04em]">Akses klub belum bisa dimuat.</h2>
-					<p class="mt-2 text-sm leading-6 text-[#527169]">
-						Akunmu sudah masuk, tetapi pemeriksaan akses ke {displayName} belum berhasil.
-					</p>
-					<div class="mt-5 flex flex-wrap gap-3">
-						<AppButton onclick={retryAdminAccess}>Coba lagi</AppButton>
-						<AppButton variant="secondary" onclick={() => (adminLoginOpen = false)}
-							>Kembali ke Live</AppButton
-						>
-					</div>
-				</div>
-			{:else}
-				<form
-					class="p-6 text-[#163630]"
-					onsubmit={(event) => {
-						event.preventDefault();
-						void passwordLogin();
-					}}
-				>
-					<h2 class="text-2xl font-bold tracking-[-0.04em]">Masuk sebagai admin</h2>
-					<p class="mt-2 text-sm leading-6 text-[#527169]">
-						Gunakan akun admin klub untuk mengelola sesi.
-					</p>
-					<label class="mt-5 block text-sm font-bold"
-						>Email<input
-							class="mt-2 min-h-11 w-full rounded-md border border-[#d6ddd3] bg-[#fffaf0] px-3 outline-none focus:border-[#38675b] focus:ring-4 focus:ring-[#dceadf]"
-							type="email"
-							bind:value={email}
-							autocomplete="email"
-							placeholder="nama@email.com"
-						/></label
-					><label class="mt-4 block text-sm font-bold"
-						>Kata sandi<input
-							class="mt-2 min-h-11 w-full rounded-md border border-[#d6ddd3] bg-[#fffaf0] px-3 outline-none focus:border-[#38675b] focus:ring-4 focus:ring-[#dceadf]"
-							type="password"
-							bind:value={password}
-							autocomplete="current-password"
-						/></label
-					>
-					<div class="mt-6">
-						<AppButton class="w-full justify-center" type="submit" disabled={!email || !password}
-							>Masuk</AppButton
-						>
-					</div>
-				</form>
-			{/if}
-		</CourtDialog>
-	{/if}
+<AppShell current="/live" clubName={displayName} {headerActions} initialClubAccess={access.club}>
+	<AdminLoginDialog {access} {displayName} />
 
 	{#if liveQuery.isPending && !liveQuery.data}
-		{#if session}
-			<section
-				class="overflow-hidden border border-[#163630] bg-[#163630] text-[#fffaf0] shadow-[0_12px_28px_rgba(22,54,48,0.17)] sm:p-1"
-			>
-				<div
-					class="flex items-center justify-between border-b border-[#85a097]/55 px-5 py-3 text-[11px] font-bold tracking-[0.14em]"
-				>
-					<span class="text-[#d4e1db]">MALAM INI · MULAI</span>
-					<span class="inline-flex items-center gap-2 text-[#f5bb61]">
-						<span class="size-2 rounded-full bg-[#f5bb61]"></span>{canManageLive
-							? 'ADMIN AKTIF'
-							: 'BERLANGSUNG'}
-					</span>
-				</div>
-				<div
-					class="relative overflow-hidden px-5 pt-7 pb-5 sm:px-6"
-					role="status"
-					aria-busy="true"
-					aria-label="Memuat kondisi lapangan"
-				>
-					<div
-						aria-hidden="true"
-						class="pointer-events-none absolute inset-x-[12%] top-4 bottom-0 border-x border-t border-[#85a097]/25"
-					></div>
-					<div class="relative">
-						<p class="text-xs font-bold tracking-[0.16em] text-[#a7c5b9]">LAPANGAN</p>
-						<div class={`mt-2 ${activeMatch ? 'max-w-sm' : 'max-w-lg'}`}>
-							<LoadingSkeleton height="2.25rem" />
-						</div>
-						<div class="mt-6 border-y border-[#85a097]/45 py-4">
-							<div class="max-w-md"><LoadingSkeleton height="1.5rem" /></div>
-						</div>
-						<div class="mt-5 flex flex-col items-start gap-2">
-							<AppButton disabled
-								>{canManageLive ? 'Check in pemain' : 'Masuk sebagai admin'}</AppButton
-							>
-						</div>
-					</div>
-				</div>
-			</section>
-		{:else}
-			<section
-				class="court-panel border border-[#d6ddd3] bg-[#fffaf0] px-6 py-8 shadow-[0_12px_28px_rgba(22,54,48,0.09)]"
-				role="status"
-				aria-busy="true"
-				aria-label="Memeriksa sesi aktif"
-			>
-				<p class="text-xs font-bold tracking-[0.14em] text-[#38675b]">KLUB / LIVE</p>
-				<div class="mt-3 max-w-lg"><LoadingSkeleton height="2.25rem" /></div>
-				<div class="mt-3 max-w-sm"><LoadingSkeleton height="1.5rem" /></div>
-			</section>
-		{/if}
+		<LiveLoadingState
+			hasSession={Boolean(session)}
+			hasActiveMatch={Boolean(activeMatch)}
+			canManage={canManageLive}
+		/>
 	{:else if liveQuery.isError && !liveQuery.data}
 		<section class="court-panel border border-[#d6ddd3] bg-[#fffaf0] px-5 py-5" role="alert">
 			<h1 class="text-xl font-bold">Kondisi lapangan belum bisa dimuat.</h1>
@@ -692,7 +418,7 @@
 		<LiveSessionPanel
 			{session}
 			{participants}
-			authChecking={authAccessState === 'checking'}
+			authChecking={access.authAccessState === 'checking'}
 			{suggestedPlayers}
 			{activeMatches}
 			canManage={canManageLive}
@@ -700,346 +426,79 @@
 			{pending}
 			pendingForMatch={(matchId) => live.pendingForMatch(matchId)}
 			recentSessions={publicHistory}
-			onadminlogin={() => (adminLoginOpen = true)}
+			onadminlogin={() => (access.adminLoginOpen = true)}
 			onstartsession={createSession}
 			oncheckin={() => (showCheckIn = true)}
 			onendsession={() => (showEndSession = true)}
 			onselect={(participant) => (selectedParticipant = participant)}
-			onstartmatch={beginMatch}
-			onpreparenext={prepareNextMatch}
+			onstartmatch={(teamA, teamB, recommendationId, pairingAudit, courtNumber) =>
+				live.startMatch(teamA, teamB, recommendationId, pairingAudit, courtNumber)}
+			onpreparenext={() => live.prepareNextMatch()}
 			oncompleteset={saveSet}
-			oncorrectset={correctSet}
+			oncorrectset={(matchId, setNumber, teamA, teamB) =>
+				live.correctSet(matchId, setNumber, teamA, teamB)}
 			onabandonmatch={stopMatch}
-			onsubstitute={substitute}
-			onstartdecider={startDecider}
+			onsubstitute={(matchId, outgoing, replacement, status) =>
+				live.substitute(matchId, outgoing, replacement, status)}
+			onstartdecider={(matchId) => live.startSetThree(matchId)}
 			onskiptiedmatch={skipDecider}
 		/>
 		{#if canManageLive && session?.count_kok}
-			<section class="court-panel mt-5" aria-label="Kok per match">
-				<div class="border-b border-[#b9c5bb] px-4 py-3">
-					<h2 class="text-lg font-bold">Kok per match</h2>
-					<p class="mt-1 text-sm text-[#527169]">
-						Catat jumlah kok setelah match selesai. Nol berarti tidak memakai kok baru.
-					</p>
-				</div>
-				{#if kokMatchesQuery.isError}
-					<div class="p-4">
-						<p class="text-sm" role="alert">Daftar match belum bisa dimuat.</p>
-						<AppButton variant="secondary" onclick={() => void kokMatchesQuery.refetch()}
-							>Coba lagi</AppButton
-						>
-					</div>
-				{:else if kokMatches.length}
-					<div
-						class="grid grid-cols-[7rem_minmax(0,1fr)] gap-3 border-b border-[#d6ddd3] bg-[#e5ece5] px-4 py-2 text-xs font-black text-[#38675b] sm:grid-cols-[10rem_minmax(0,1fr)]"
-					>
-						<span>Jumlah kok</span><span>Info tim</span>
-					</div>
-					<ul class="divide-y divide-[#d6ddd5]">
-						{#each kokMatches as match (match.match_id)}
-							<li
-								class="grid grid-cols-[7rem_minmax(0,1fr)] items-center gap-3 px-4 py-3 sm:grid-cols-[10rem_minmax(0,1fr)]"
-							>
-								<div class="grid justify-items-start gap-1.5">
-									<b class="text-xs text-[#527169]">Match {match.sequence_number}</b>
-									<strong class="text-sm text-[#163630]"
-										>{match.kok_count === null ? 'Belum dicatat' : `${match.kok_count} kok`}</strong
-									>
-									<AppButton
-										variant="secondary"
-										onclick={() => openKokMatch(match.match_id, match.kok_count)}
-										>{match.kok_count === null ? 'Catat kok' : 'Ubah jumlah kok'}</AppButton
-									>
-								</div>
-								<div
-									class="grid min-w-0 gap-1.5"
-									aria-label={`Info tim match ${match.sequence_number}`}
-								>
-									<div
-										class="grid grid-cols-[2.75rem_minmax(0,1fr)] items-start gap-2 rounded-[var(--court-control-radius)] border-l-4 border-[#38675b] bg-[#e5ece5] px-2 py-1.5 text-xs"
-									>
-										<b class="text-[#38675b]">Tim A</b>
-										<div class="flex min-w-0 flex-wrap gap-x-2 gap-y-1 font-bold text-[#163630]">
-											{#if match.team_a.length}
-												{#each match.team_a as player (player)}<span>{player}</span>{/each}
-											{:else}<span class="font-medium text-[#527169]">Lineup belum tersedia</span
-												>{/if}
-										</div>
-									</div>
-									<div
-										class="grid grid-cols-[2.75rem_minmax(0,1fr)] items-start gap-2 rounded-[var(--court-control-radius)] border-l-4 border-[#e2653e] bg-[#fff1ec] px-2 py-1.5 text-xs"
-									>
-										<b class="text-[#a94225]">Tim B</b>
-										<div class="flex min-w-0 flex-wrap gap-x-2 gap-y-1 font-bold text-[#163630]">
-											{#if match.team_b.length}
-												{#each match.team_b as player (player)}<span>{player}</span>{/each}
-											{:else}<span class="font-medium text-[#527169]">Lineup belum tersedia</span
-												>{/if}
-										</div>
-									</div>
-								</div>
-							</li>
-						{/each}
-					</ul>
-				{:else}
-					<p class="p-4 text-sm text-[#527169]">Belum ada match selesai.</p>
-				{/if}
-			</section>
+			<KokMatchesPanel
+				matches={kokMatches}
+				isError={kokMatchesQuery.isError}
+				onRetry={() => void kokMatchesQuery.refetch()}
+				onOpenKok={openKokMatch}
+			/>
 		{/if}
-		{#if canManageLive && !session && publicHistory.some((item) => item.closed_at && item.fee_per_person === null)}
-			<section class="mt-5 border-y border-[#d6ddd3] py-5">
-				<h2 class="text-xl font-bold">Rekap sesi belum dikonfirmasi</h2>
-				<p class="mt-1 text-sm leading-5 text-[#527169]">
-					Sesi yang belum ditetapkan iurannya bisa dilanjutkan di sini.
-				</p>
-				<ul class="mt-3 divide-y divide-[#d6ddd5] border-y border-[#d6ddd3]">
-					{#each publicHistory.filter((item) => item.closed_at && item.fee_per_person === null) as item (item.id)}
-						<li class="flex items-center justify-between gap-3 py-3">
-							<span class="min-w-0">
-								<b class="block"
-									>{new Intl.DateTimeFormat('id-ID', {
-										day: 'numeric',
-										month: 'long',
-										year: 'numeric'
-									}).format(new Date(item.started_at))}</b
-								>
-								<span class="text-xs text-[#527169]"
-									>{item.attendance} pemain hadir · iuran belum ditetapkan</span
-								>
-							</span>
-							<a
-								class="inline-flex min-h-11 shrink-0 items-center rounded-[var(--court-control-radius)] bg-[#163630] px-4 text-sm font-bold text-[#fffaf0]"
-								href={resolve('/clubs/[clubId]/session-close/[id]', {
-									clubId: selectedClubId(),
-									id: item.id
-								})}>Lanjutkan rekap</a
-							>
-						</li>
-					{/each}
-				</ul>
-			</section>
+		{#if canManageLive && !session}
+			<UnconfirmedRecaps items={unconfirmedRecaps} />
 		{/if}
 	{:else if tab === 'players'}
-		<section class=" bg-slate-950 p-6 text-white">
-			<p class="text-xs font-bold tracking-[0.16em] text-lime-300">ROSTER</p>
-			<h1 class="mt-2 text-3xl font-bold tracking-tight">
-				{publicRoster.length ? `${publicRoster.length} pemain terdaftar` : 'Belum ada pemain.'}
-			</h1>
-			<p class="mt-3 text-sm leading-6 text-slate-300">
-				Daftarkan pemain tetap di sini. Pemain tamu bisa ditambahkan langsung dari halaman Live.
-			</p>
-		</section>
-		{#if userEmail && club?.is_club_admin}<section
-				class="mt-4 border border-slate-200 bg-white p-4 shadow-sm"
-			>
-				<label class="block text-sm font-bold"
-					>Tambah pemain<input
-						class="mt-2 min-h-11 w-full rounded-md border border-slate-200 px-3 outline-none focus:border-lime-500 focus:ring-4 focus:ring-lime-100"
-						bind:value={playerName}
-						placeholder="Nama pemain"
-					/></label
-				>
-				<div class="mt-4">
-					<AppButton onclick={createPlayer} disabled={!playerName.trim()}>Tambah pemain</AppButton>
-				</div>
-			</section>{/if}
-		<section class="mt-4 overflow-hidden border border-slate-200 bg-white shadow-sm">
-			<ul class="divide-y divide-slate-100">
-				{#each userEmail ? roster : publicRoster as player (player.id)}<li
-						class="flex min-h-14 items-center gap-3 px-4 py-3"
-					>
-						<span class="grid size-9 place-items-center bg-lime-200 text-sm font-bold text-lime-950"
-							>{player.display_name.slice(0, 1)}</span
-						><span class="font-bold">{player.display_name}</span>
-					</li>{:else}<li class="px-4 py-8 text-center text-sm text-slate-500">
-						Belum ada pemain terdaftar.
-					</li>{/each}
-			</ul>
-		</section>
+		<RosterTab {access} {publicRoster} bind:playerName onAddPlayer={createPlayer} />
 	{:else if tab === 'history'}
-		<section class=" bg-slate-950 p-6 text-white">
-			<h1 class="text-3xl font-bold tracking-tight">Riwayat sesi</h1>
-			<p class="mt-3 text-sm leading-6 text-slate-300">
-				Sesi yang sudah selesai bisa dilihat semua orang. Rincian pembayaran tiap pemain hanya untuk
-				admin.
-			</p>
-		</section>
-		<section class="mt-4 overflow-hidden border border-slate-200 bg-white shadow-sm">
-			<ul class="divide-y divide-slate-100">
-				{#each publicHistory.filter((item) => item.closed_at) as item (item.id)}<li
-						class="flex items-center justify-between gap-4 px-4 py-4"
-					>
-						<div>
-							<p class="font-bold">
-								{new Intl.DateTimeFormat(undefined, {
-									month: 'short',
-									day: 'numeric',
-									year: 'numeric'
-								}).format(new Date(item.started_at))}
-							</p>
-							<p class="mt-1 text-sm text-slate-500">
-								{item.attendance} pemain · Iuran {item.fee_per_person
-									? `Rp${item.fee_per_person.toLocaleString('id-ID')}`
-									: 'belum ditetapkan'}
-							</p>
-						</div>
-						<span class="rounded-full bg-lime-100 px-3 py-1 text-xs font-bold text-lime-800"
-							>Selesai</span
-						>
-					</li>{:else}<li class="px-4 py-8 text-center text-sm text-slate-500">
-						Belum ada sesi yang selesai.
-					</li>{/each}
-			</ul>
-		</section>
+		<HistoryTab {publicHistory} />
 	{:else}
-		<section class=" bg-slate-950 p-6 text-white">
-			<h1 class="text-3xl font-bold tracking-tight">Dana klub</h1>
-			<p class="mt-3 text-sm leading-6 text-slate-300">
-				Ringkasan iuran yang tercatat dan pengeluaran yang disetujui. Saldo per pemain hanya
-				terlihat oleh admin.
-			</p>
-			<div class="mt-6 grid grid-cols-3 gap-2 text-center">
-				<div>
-					<p class="text-xs font-bold text-slate-400">MASUK</p>
-					<p class="mt-1 font-bold">Rp{(fundSummary?.received ?? 0).toLocaleString('id-ID')}</p>
-				</div>
-				<div>
-					<p class="text-xs font-bold text-slate-400">KELUAR</p>
-					<p class="mt-1 font-bold">Rp{(fundSummary?.expenses ?? 0).toLocaleString('id-ID')}</p>
-				</div>
-				<div>
-					<p class="text-xs font-bold text-lime-300">SALDO</p>
-					<p class="mt-1 font-bold text-lime-300">
-						Rp{(fundSummary?.balance ?? 0).toLocaleString('id-ID')}
-					</p>
-				</div>
-			</div>
-		</section>
+		<FundTab {fundSummary} />
 	{/if}
 </AppShell>
 
 {#if showCheckIn}
 	<CheckInSheet
-		{roster}
+		roster={access.roster}
 		{checkedInIds}
 		{pending}
-		oncheckin={checkInPlayers}
-		onaddguest={addGuest}
+		oncheckin={(playerIds: string[]) => live.checkInMany(playerIds)}
+		onaddguest={async (name: string) => {
+			await live.addGuest(name);
+		}}
 		onclose={() => (showCheckIn = false)}
 	/>
 {/if}
 
-{#if selectedParticipant}
-	<CourtDialog
-		open={Boolean(selectedParticipant)}
-		title={`${selectedParticipant.name} status`}
-		onOpenChange={(open) => !open && (selectedParticipant = null)}
-	>
-		<div class="p-6 text-[#163630]">
-			<div class="flex items-start justify-between gap-3">
-				<div>
-					<p class="text-xs font-bold tracking-[0.15em] text-slate-500">PLAYER STATUS</p>
-					<h2 id="player-title" class="mt-1 text-2xl font-bold">{selectedParticipant.name}</h2>
-					<p class="mt-1 text-sm text-slate-600">
-						Status sekarang: {participantStatusLabel[selectedParticipant.status]}. Pilih status
-						berikutnya.
-					</p>
-				</div>
-				<button
-					class="grid size-11 shrink-0 place-items-center rounded-md text-xl text-slate-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#163630]"
-					onclick={() => (selectedParticipant = null)}
-					aria-label="Close">×</button
-				>
-			</div>
-			<div class="mt-6 grid grid-cols-2 gap-3">
-				{#each (['READY', 'RESTING', 'AWAY', 'OUT', 'LEFT'] as ParticipantStatus[]).filter((status) => status !== selectedParticipant?.status) as status (status)}<AppButton
-						variant={status === 'OUT' || status === 'LEFT' ? 'danger' : 'secondary'}
-						onclick={() => setStatus(status)}
-						disabled={Boolean(pending)}
-						>{status === 'READY' ? 'Tandai siap' : participantStatusLabel[status]}</AppButton
-					>{/each}
-			</div>
-			{#if selectedParticipant.status === 'READY' || selectedParticipant.status === 'PLAYING'}
-				<label
-					class="mt-5 flex min-h-12 items-center gap-3 border-t border-[#d6ddd3] pt-4 text-sm font-bold text-[#163630]"
-				>
-					<input
-						type="checkbox"
-						checked={selectedParticipant.leaveAfterMatch}
-						disabled={Boolean(pending)}
-						onchange={(event) =>
-							void live.setLeaveAfterMatch(
-								selectedParticipant!.sessionParticipantId!,
-								(event.currentTarget as HTMLInputElement).checked
-							)}
-					/>
-					Pulang setelah match berikutnya
-				</label>
-			{/if}
-		</div>
-	</CourtDialog>
-{/if}
+<PlayerStatusDialog
+	participant={selectedParticipant}
+	{pending}
+	onSetStatus={setStatus}
+	onLeaveAfterMatch={(leaveAfterMatch) =>
+		void live.setLeaveAfterMatch(selectedParticipant!.sessionParticipantId!, leaveAfterMatch)}
+	onClose={() => (selectedParticipant = null)}
+/>
 
-{#if showEndSession}
-	<CourtDialog
-		open={showEndSession}
-		title="Malam ini selesai?"
-		onOpenChange={(open) => (showEndSession = open)}
-	>
-		<div class="p-6 text-[#163630]">
-			<p class="text-xs font-bold tracking-[0.14em] text-[#38675b]">AKHIRI SESI?</p>
-			<h2 id="end-session-title" class="mt-2 text-2xl font-bold tracking-[-0.04em] text-[#163630]">
-				Malam ini selesai?
-			</h2>
-			<p class="mt-3 text-sm leading-6 text-[#527169]">
-				{participants.length} pemain tercatat.
-				{#if activeMatch}
-					Selesaikan atau batalkan match yang sedang berjalan sebelum mengakhiri sesi.
-				{:else if kokCountsIncomplete}
-					Catat jumlah kok untuk setiap match selesai di tab Live sebelum mengakhiri sesi.
-				{:else}
-					Pastikan malam ini benar-benar selesai sebelum ditutup.
-				{/if}
-			</p>
-			<div class="mt-6 flex flex-wrap gap-3">
-				<AppButton variant="secondary" onclick={() => (showEndSession = false)}
-					>Lanjut bermain</AppButton
-				><AppButton
-					variant="danger"
-					disabled={Boolean(pending) || Boolean(activeMatch) || kokCountsIncomplete}
-					onclick={endSession}>{pending || 'Akhiri sesi'}</AppButton
-				>
-			</div>
-		</div>
-	</CourtDialog>
-{/if}
+<EndSessionDialog
+	open={showEndSession}
+	participantCount={participants.length}
+	hasActiveMatch={Boolean(activeMatch)}
+	{kokCountsIncomplete}
+	{pending}
+	onConfirm={endSession}
+	onClose={() => (showEndSession = false)}
+/>
 
-{#if kokMatchId}
-	<CourtDialog open title="Kok yang dipakai" onOpenChange={(open) => !open && (kokMatchId = null)}>
-		<div class="p-6 text-[#163630]">
-			<h2 class="text-2xl font-bold">Berapa kok dipakai?</h2>
-			<p class="mt-2 text-sm text-[#527169]">
-				Catat total kok untuk match ini, termasuk semua set. Masukkan 0 jika tidak memakai kok baru.
-			</p>
-			<label class="mt-5 block text-sm font-bold"
-				>Jumlah kok<input
-					type="number"
-					min="0"
-					step="1"
-					bind:value={kokCount}
-					class="mt-2 min-h-12 w-full border border-[#b9c5bb] bg-[#fffaf0] px-3"
-				/></label
-			>
-			<div class="mt-5 flex gap-3">
-				<AppButton variant="secondary" onclick={() => (kokMatchId = null)}>Nanti saja</AppButton
-				><AppButton
-					disabled={savingKok ||
-						kokCount === '' ||
-						!Number.isSafeInteger(Number(kokCount)) ||
-						Number(kokCount) < 0}
-					onclick={saveKok}>Simpan jumlah kok</AppButton
-				>
-			</div>
-		</div>
-	</CourtDialog>
-{/if}
+<KokCountDialog
+	open={Boolean(kokMatchId)}
+	bind:kokCount
+	saving={savingKok}
+	onSave={saveKok}
+	onClose={() => (kokMatchId = null)}
+/>
