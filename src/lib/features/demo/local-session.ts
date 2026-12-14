@@ -4,7 +4,7 @@ import { recommendNextPlayers } from '$lib/domain/rotation';
 import { applyRatingSet, RATING_VERSION, type RatingState } from '$lib/domain/rating';
 import { kokShares, type ChargeMatch } from '$lib/domain/finance/session-charges';
 
-export const DEMO_STORAGE_KEY = 'courtside:demo-session:v4';
+export const DEMO_STORAGE_KEY = 'courtside:demo-session:v5';
 export const DEMO_CLUB_ID = 'demo';
 export const DEMO_CLUB_NAME = 'Klub Demo';
 
@@ -25,6 +25,18 @@ export type DemoState = {
 	hasEndedSession: boolean;
 	closedAt?: string;
 	attendeeIds: string[];
+	/** Every rated set, in order, like the server's rated-set timeline. */
+	ratingLog: DemoRatedSet[];
+	/** Each rated player's rating before their first rated set (the replay anchor). */
+	ratingAnchors: Record<string, { rating: number; uncertainty: number }>;
+};
+
+export type DemoRatedSet = {
+	setId: string;
+	teamA: [string, string];
+	teamB: [string, string];
+	scoreA: number;
+	scoreB: number;
 };
 
 const names = Array.from({ length: 20 }, (_, i) => `DEMO P${i + 1}`);
@@ -34,7 +46,7 @@ const lineup = names.slice(0, 4).map((name, i) => ({
 	team: i < 2 ? ('A' as const) : ('B' as const)
 }));
 
-export function sampleMatchDemoState(): DemoState {
+function baseDemoState(): DemoState {
 	const participants: Participant[] = names.map((name, i) => ({
 		id: `demo-${i}`,
 		name,
@@ -97,12 +109,23 @@ export function sampleMatchDemoState(): DemoState {
 		openingKas: 0,
 		countKok: true,
 		hasEndedSession: false,
-		attendeeIds: participants.filter((player) => player.status !== 'OUT').map((player) => player.id)
+		attendeeIds: participants
+			.filter((player) => player.status !== 'OUT')
+			.map((player) => player.id),
+		ratingLog: [],
+		ratingAnchors: {}
 	};
 }
 
+/** A session with one match in progress. Its completed Set 1 is already rated. */
+export function sampleMatchDemoState(): DemoState {
+	const state = baseDemoState();
+	rateDemoSet(state, state.activeMatches[0].sets[0]);
+	return state;
+}
+
 export function freshDemoState(): DemoState {
-	const sample = sampleMatchDemoState();
+	const sample = baseDemoState();
 	return {
 		...sample,
 		session: null,
@@ -144,6 +167,8 @@ export function readDemoState(storage: Pick<Storage, 'getItem'>): DemoState {
 			hasEndedSession: parsed.hasEndedSession ?? false,
 			closedAt: parsed.closedAt,
 			attendeeIds: parsed.attendeeIds ?? [],
+			ratingLog: parsed.ratingLog ?? [],
+			ratingAnchors: parsed.ratingAnchors ?? {},
 			participants: parsed.participants.map((player) => ({
 				...player,
 				readySince: player.readySince ? new Date(player.readySince) : undefined
@@ -281,6 +306,7 @@ export function startDemoMatch(
 	return true;
 }
 
+/** Corrects a rated, completed set and replays ratings, as the server does. */
 export function correctDemoSet(
 	state: DemoState,
 	matchId: string,
@@ -288,15 +314,22 @@ export function correctDemoSet(
 	a: number,
 	b: number
 ) {
-	const match = state.activeMatches.find((item) => item.id === matchId);
+	const match =
+		state.activeMatches.find((item) => item.id === matchId) ??
+		state.completed.find((item) => item.id === matchId);
 	const set = match?.sets.find(
 		(item) => item.setNumber === setNumber && item.status === 'COMPLETED'
 	);
 	if (!match || !set || !Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0 || a === b)
 		return false;
+	const rated = state.ratingLog.find((entry) => entry.setId === set.id);
+	if (!rated) return false;
 	set.teamAScore = a;
 	set.teamBScore = b;
-	if (match.sets.length === 2 && !activeSet(match)) {
+	rated.scoreA = a;
+	rated.scoreB = b;
+	replayDemoRatings(state);
+	if (state.activeMatches.includes(match) && match.sets.length === 2 && !activeSet(match)) {
 		const winsA = match.sets.filter((item) => item.teamAScore! > item.teamBScore!).length;
 		if (winsA === 0 || winsA === 2) releaseMatch(state, match);
 	}
@@ -319,9 +352,8 @@ export function demoKokShares(state: DemoState, price: number) {
 }
 
 /**
- * Applies the same Algorithm 2 update the server applies to a completed set,
- * using the domain rating model. Demo players' rating and uncertainty are
- * kept on the participant state, as the roster shows them.
+ * Records a completed set in the rated-set log and recomputes ratings with the
+ * domain model, as the server does when a set is committed.
  */
 function rateDemoSet(state: DemoState, set: MatchSet) {
 	const teamOf = (side: 'A' | 'B') =>
@@ -338,20 +370,43 @@ function rateDemoSet(state: DemoState, set: MatchSet) {
 	const byId = new Map(state.participants.map((player) => [player.id, player]));
 	const ids = [...teamA, ...teamB];
 	if (ids.some((id) => !byId.has(id))) return;
-	const ratings: RatingState[] = ids.map((id) => ({
-		id,
-		rating: byId.get(id)!.rating,
-		sigma: byId.get(id)!.uncertainty,
-		games: 0
-	}));
-	const result = applyRatingSet(RATING_VERSION, ratings, {
+	for (const id of ids)
+		state.ratingAnchors[id] ??= {
+			rating: byId.get(id)!.rating,
+			uncertainty: byId.get(id)!.uncertainty
+		};
+	state.ratingLog.push({
+		setId: set.id,
 		teamA: [teamA[0], teamA[1]],
 		teamB: [teamB[0], teamB[1]],
 		scoreA: set.teamAScore,
 		scoreB: set.teamBScore
 	});
-	for (const next of result.ratings) {
-		const player = byId.get(next.id)!;
+	replayDemoRatings(state);
+}
+
+/**
+ * Replays every logged set from each player's anchor, in order. This is the
+ * same forward replay the server runs when a completed set is corrected.
+ */
+function replayDemoRatings(state: DemoState) {
+	const current = new Map<string, RatingState>(
+		Object.entries(state.ratingAnchors).map(([id, anchor]) => [
+			id,
+			{ id, rating: anchor.rating, sigma: anchor.uncertainty, games: 0 }
+		])
+	);
+	for (const entry of state.ratingLog) {
+		const result = applyRatingSet(
+			RATING_VERSION,
+			[...entry.teamA, ...entry.teamB].map((id) => current.get(id)!),
+			{ teamA: entry.teamA, teamB: entry.teamB, scoreA: entry.scoreA, scoreB: entry.scoreB }
+		);
+		for (const next of result.ratings) current.set(next.id, next);
+	}
+	for (const player of state.participants) {
+		const next = current.get(player.id);
+		if (!next) continue;
 		player.rating = next.rating;
 		player.uncertainty = next.sigma;
 	}

@@ -130,4 +130,56 @@ describe('browser demo session', () => {
 		const state = sampleMatchDemoState();
 		expect(demoKokShares(state, 3000)).toEqual([]);
 	});
+
+	it('re-rates a corrected set exactly as if it had originally been scored that way', () => {
+		const corrected = sampleMatchDemoState();
+		expect(completeDemoSet(corrected, 'demo-match-1', 21, 18)).toBe(true);
+		// 2–0 releases the match, so this corrects a set in a finished match.
+		expect(corrected.activeMatches).toHaveLength(0);
+		expect(correctDemoSet(corrected, 'demo-match-1', 2, 18, 21)).toBe(true);
+
+		const original = sampleMatchDemoState();
+		expect(completeDemoSet(original, 'demo-match-1', 18, 21)).toBe(true);
+
+		for (const player of original.participants) {
+			const next = corrected.participants.find((item) => item.id === player.id)!;
+			expect(next.rating).toBeCloseTo(player.rating, 10);
+			expect(next.uncertainty).toBeCloseTo(player.uncertainty, 10);
+		}
+		const set = corrected.completed[0].sets[1];
+		expect([set.teamAScore, set.teamBScore]).toEqual([18, 21]);
+	});
+
+	it('replays from the original anchors, not from the already-updated ratings', () => {
+		const state = sampleMatchDemoState();
+		expect(correctDemoSet(state, 'demo-match-1', 1, 18, 21)).toBe(true);
+		const lineup = state.activeMatches[0].sets[0].players;
+		const expected = applyRatingSet(
+			RATING_VERSION,
+			lineup.map((player) => ({ id: player.id, rating: 1200, sigma: 280, games: 0 })),
+			{
+				teamA: [lineup[0].id, lineup[1].id],
+				teamB: [lineup[2].id, lineup[3].id],
+				scoreA: 18,
+				scoreB: 21
+			}
+		);
+		for (const next of expected.ratings) {
+			const player = state.participants.find((item) => item.id === next.id)!;
+			expect(player.rating).toBeCloseTo(next.rating, 10);
+			expect(player.uncertainty).toBeCloseTo(next.sigma, 10);
+		}
+		expect(state.participants[0].rating).toBeLessThan(1200);
+		expect(state.participants[2].rating).toBeGreaterThan(1200);
+	});
+
+	it('rejects ties, in-progress sets and sets that were never rated', () => {
+		const state = sampleMatchDemoState();
+		const ratings = state.participants.map((player) => player.rating);
+		expect(correctDemoSet(state, 'demo-match-1', 1, 10, 10)).toBe(false);
+		expect(correctDemoSet(state, 'demo-match-1', 2, 18, 21)).toBe(false);
+		state.ratingLog = [];
+		expect(correctDemoSet(state, 'demo-match-1', 1, 18, 21)).toBe(false);
+		expect(state.participants.map((player) => player.rating)).toEqual(ratings);
+	});
 });

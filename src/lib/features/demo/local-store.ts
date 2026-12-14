@@ -10,6 +10,7 @@ import {
 	setDemoStatus,
 	startDemoMatch,
 	completeDemoSet,
+	correctDemoSet,
 	startDemoDecider,
 	finishDemoTie,
 	substituteDemoPlayer,
@@ -167,6 +168,22 @@ export function localDemoCompleteSet(setId: string, a: number, b: number) {
 		const match = state.activeMatches.find((item) => item.sets.some((set) => set.id === setId));
 		if (!match || !completeDemoSet(state, match.id, a, b)) throw new Error('Skor set tidak valid.');
 		return true;
+	});
+}
+
+export function localDemoCorrectSet(setId: string, a: number, b: number) {
+	return updateLocalDemo((state) => {
+		const match = [...state.activeMatches, ...state.completed].find((item) =>
+			item.sets.some((set) => set.id === setId)
+		);
+		const set = match?.sets.find((item) => item.id === setId);
+		if (!match || !set || !correctDemoSet(state, match.id, set.setNumber, a, b))
+			throw new Error('Koreksi skor tidak valid.');
+		return {
+			affectedPlayers: new Set(state.ratingLog.flatMap((entry) => [...entry.teamA, ...entry.teamB]))
+				.size,
+			ratedSets: state.ratingLog.length
+		};
 	});
 }
 
