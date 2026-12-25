@@ -1,3 +1,4 @@
+import { isDemoClub } from '$lib/features/demo/ids';
 import type {
 	PublicClub,
 	PublicFundActivity,
@@ -25,8 +26,8 @@ import { localDemoRoster } from '$lib/features/demo/local-store';
 
 export async function loadPublicClub(event: RequestEvent, clubId: string) {
 	const supabase = createRequestSupabase(event);
-	if (!supabase || clubId === 'demo')
-		return clubId === 'demo' ? { id: clubId, name: 'Klub Demo' } : null;
+	if (!supabase || isDemoClub(clubId))
+		return isDemoClub(clubId) ? { id: clubId, name: 'Klub Demo' } : null;
 	const { data, error } = await supabase
 		.from('public_club_profile')
 		.select('id,name')
@@ -37,7 +38,7 @@ export async function loadPublicClub(event: RequestEvent, clubId: string) {
 }
 
 export async function loadPublicRoster(event: RequestEvent, clubId: string) {
-	if (clubId === 'demo')
+	if (isDemoClub(clubId))
 		return localDemoRoster().map(({ id, display_name, membership_type }) => ({
 			id,
 			display_name,
@@ -55,7 +56,7 @@ export async function loadPublicRoster(event: RequestEvent, clubId: string) {
 }
 
 export async function loadPublicHistory(event: RequestEvent, clubId: string) {
-	if (clubId === 'demo') return [] as PublicSessionHistory[];
+	if (isDemoClub(clubId)) return [] as PublicSessionHistory[];
 	const supabase = createRequestSupabase(event);
 	if (!supabase) return [] as PublicSessionHistory[];
 	const { data, error } = await supabase
@@ -70,7 +71,7 @@ export async function loadPublicHistory(event: RequestEvent, clubId: string) {
 }
 
 export async function loadPublicFund(event: RequestEvent, clubId: string) {
-	if (clubId === 'demo')
+	if (isDemoClub(clubId))
 		return { summary: null as PublicFundSummary | null, activity: [] as PublicFundActivity[] };
 	const supabase = createRequestSupabase(event);
 	if (!supabase) return { summary: null, activity: [] as PublicFundActivity[] };
@@ -91,7 +92,7 @@ export async function loadPublicFund(event: RequestEvent, clubId: string) {
 }
 
 export async function loadPublicPaymentDestinations(event: RequestEvent, clubId: string) {
-	if (clubId === 'demo') return null;
+	if (isDemoClub(clubId)) return null;
 	const supabase = createRequestSupabase(event);
 	if (!supabase) return null;
 	const { data, error } = await supabase.rpc('public_payment_destinations', { p_club_id: clubId });
@@ -103,7 +104,7 @@ export async function loadLiveSnapshot(
 	event: RequestEvent,
 	clubId: string
 ): Promise<LiveSessionSnapshot> {
-	if (clubId === 'demo') return emptyLiveSessionSnapshot;
+	if (isDemoClub(clubId)) return emptyLiveSessionSnapshot;
 	const supabase = createRequestSupabase(event);
 	if (!supabase) return emptyLiveSessionSnapshot;
 	const { data: sessionRows, error: sessionError } = await supabase
@@ -192,7 +193,7 @@ export async function loadPublicPlayer(event: RequestEvent, clubId: string, play
 	]);
 	if (!club || !roster.some((player) => player.id === playerId))
 		return { club, player: null, rating: null as PublicPlayerRating | null };
-	if (clubId === 'demo') return { club, player: null, rating: null as PublicPlayerRating | null };
+	if (isDemoClub(clubId)) return { club, player: null, rating: null as PublicPlayerRating | null };
 	const supabase = createRequestSupabase(event);
 	if (!supabase) return { club, player: null, rating: null as PublicPlayerRating | null };
 	const [profile, rating] = await Promise.all([
@@ -220,7 +221,7 @@ export async function loadPublicPlayerSummaries(
 	clubId: string,
 	playerId: string
 ) {
-	if (clubId === 'demo') return [] as PublicPlayerSessionSummary[];
+	if (isDemoClub(clubId)) return [] as PublicPlayerSessionSummary[];
 	const roster = await loadPublicRoster(event, clubId);
 	if (!roster.some((player) => player.id === playerId)) return [] as PublicPlayerSessionSummary[];
 	const supabase = createRequestSupabase(event);
@@ -246,7 +247,7 @@ export async function loadPublicSessionDetail(
 		loadPublicHistory(event, clubId)
 	]);
 	const session = history.find((item) => item.id === sessionId) ?? null;
-	if (!publicClub || !session || clubId === 'demo')
+	if (!publicClub || !session || isDemoClub(clubId))
 		return {
 			publicClub,
 			session,
@@ -291,7 +292,7 @@ export async function loadPublicSessionDetail(
 
 export async function loadClubSettingsPage(event: RequestEvent, clubId: string) {
 	const publicClub = await loadPublicClub(event, clubId);
-	if (clubId === 'demo') {
+	if (isDemoClub(clubId)) {
 		const club = { id: clubId, name: 'Klub Demo', is_club_admin: true } as Club;
 		const settings: ClubSettings = {
 			club_id: clubId,

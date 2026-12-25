@@ -7,9 +7,10 @@ import {
 } from '$lib/features/demo/local-store';
 import { command } from './rpc';
 import { isDemoSessionId } from './types';
+import { isDemoMatchId } from '$lib/features/demo/ids';
 
 export async function recordMatchKok(matchId: string, count: number) {
-	if (matchId.startsWith('demo-match-')) {
+	if (isDemoMatchId(matchId)) {
 		localDemoCommand('record_match_kok', { p_match_id: matchId, p_count: count });
 		return;
 	}

@@ -1,3 +1,4 @@
+import { isDemoClub } from '$lib/features/demo/ids';
 import type { PageServerLoad } from './$types';
 import { loadPublicSessionDetail } from '$lib/server/public-data';
 
@@ -9,6 +10,6 @@ export const load: PageServerLoad = async (event) => {
 			session: detail.session,
 			matchCount: detail.matches.length
 		},
-		initialDataUpdatedAt: event.params.clubId === 'demo' ? 0 : Date.now()
+		initialDataUpdatedAt: isDemoClub(event.params.clubId) ? 0 : Date.now()
 	};
 };

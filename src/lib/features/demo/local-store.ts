@@ -18,7 +18,8 @@ import {
 } from './local-session';
 
 const storage = () => (typeof localStorage === 'undefined' ? null : localStorage);
-export const isDemoClub = (clubId: string | null | undefined) => clubId === DEMO_CLUB_ID;
+import { isDemoClub } from './ids';
+export { isDemoClub };
 
 export function readLocalDemo(): DemoState {
 	const target = storage();

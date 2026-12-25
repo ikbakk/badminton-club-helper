@@ -42,5 +42,4 @@ export const emptyLiveSessionSnapshot: LiveSessionSnapshot = {
 	activeMatches: []
 };
 
-/** Demo sessions run against browser storage instead of Supabase. */
-export const isDemoSessionId = (sessionId: string) => sessionId.startsWith('demo-session');
+export { isDemoSessionId } from '$lib/features/demo/ids';

@@ -1,3 +1,4 @@
+import { isDemoClub } from '$lib/features/demo/ids';
 import type { PageServerLoad } from './$types';
 import { loadPublicPlayer, loadPublicPlayerSummaries } from '$lib/server/public-data';
 
@@ -11,6 +12,6 @@ export const load: PageServerLoad = async (event) => {
 	return {
 		initialPlayer: profile,
 		initialSummaries: summaries,
-		initialDataUpdatedAt: clubId === 'demo' ? 0 : Date.now()
+		initialDataUpdatedAt: isDemoClub(clubId) ? 0 : Date.now()
 	};
 };

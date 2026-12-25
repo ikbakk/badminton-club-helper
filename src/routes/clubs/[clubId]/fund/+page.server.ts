@@ -1,3 +1,4 @@
+import { isDemoClub } from '$lib/features/demo/ids';
 import { createRequestSupabase } from '$lib/server/supabase';
 import type { FinanceSession } from '$lib/data/dashboard';
 import type { PageServerLoad } from './$types';
@@ -26,6 +27,6 @@ export const load: PageServerLoad = async (event) => {
 		initialFinanceSessions: adminRows?.data as FinanceSession[] | undefined,
 		initialFund: { club, ...fund },
 		initialPaymentDestinations: paymentDestinations,
-		initialDataUpdatedAt: clubId === 'demo' ? 0 : Date.now()
+		initialDataUpdatedAt: isDemoClub(clubId) ? 0 : Date.now()
 	};
 };

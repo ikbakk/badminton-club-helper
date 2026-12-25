@@ -1,3 +1,4 @@
+import { isDemoClub } from '$lib/features/demo/ids';
 import { createRequestSupabase } from '$lib/server/supabase';
 import type { RosterPlayer } from '$lib/data/dashboard';
 import type { PageServerLoad } from './$types';
@@ -19,6 +20,6 @@ export const load: PageServerLoad = async (event) => {
 	return {
 		initialAdminRoster: adminRows?.data as RosterPlayer[] | undefined,
 		initialRoster: { publicClub, roster },
-		initialDataUpdatedAt: event.params.clubId === 'demo' ? 0 : Date.now()
+		initialDataUpdatedAt: isDemoClub(event.params.clubId) ? 0 : Date.now()
 	};
 };

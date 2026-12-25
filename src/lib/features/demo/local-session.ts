@@ -5,7 +5,8 @@ import { applyRatingSet, RATING_VERSION, type RatingState } from '$lib/domain/ra
 import { kokShares, type ChargeMatch } from '$lib/domain/finance/session-charges';
 
 export const DEMO_STORAGE_KEY = 'courtside:demo-session:v5';
-export const DEMO_CLUB_ID = 'demo';
+import { DEMO_CLUB_ID } from './ids';
+export { DEMO_CLUB_ID };
 export const DEMO_CLUB_NAME = 'Klub Demo';
 
 export type DemoState = {

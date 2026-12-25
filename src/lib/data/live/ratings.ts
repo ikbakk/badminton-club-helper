@@ -2,6 +2,7 @@ import { supabase } from '$lib/supabase';
 import { localDemoCompleteSet, localDemoCorrectSet } from '$lib/features/demo/local-store';
 import { broadcastLiveUpdate } from './realtime';
 import { isDemoSessionId } from './types';
+import { isDemoSetId } from '$lib/features/demo/ids';
 
 /** Rating writes go through server routes that verify the Club Admin token. */
 async function trustedRatingCommand(path: string, payload: Record<string, unknown>) {
@@ -45,7 +46,7 @@ export async function correctCompletedSet(
 	teamAScore: number,
 	teamBScore: number
 ) {
-	if (setId.startsWith('demo-match-'))
+	if (isDemoSetId(setId))
 		return Promise.resolve(localDemoCorrectSet(setId, teamAScore, teamBScore));
 	return trustedRatingCommand('/api/live/correct-set', {
 		clubId,

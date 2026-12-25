@@ -1,6 +1,6 @@
 import type { PageServerLoad } from './$types';
 import type { Club, RosterPlayer } from '$lib/data/dashboard';
-import { DEMO_CLUB_ID } from '$lib/features/demo/local-session';
+import { DEMO_CLUB_ID } from '$lib/features/demo/ids';
 import { localDemoClub, localDemoRoster } from '$lib/features/demo/local-store';
 import { loadLiveSnapshot, loadPublicHistory, loadPublicRoster } from '$lib/server/public-data';
 import { createRequestSupabase } from '$lib/server/supabase';
