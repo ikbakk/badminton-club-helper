@@ -41,9 +41,9 @@ export function scoreCandidate(
 	const setDeficit = Math.max(0, lowestSetCount + 2 - metrics.setsPlayed);
 	const consecutivePenalty =
 		metrics.consecutiveRotations >= 2
-			? ROTATION_WEIGHTS.thirdConsecutivePenalty
+			? weights.thirdConsecutivePenalty
 			: metrics.consecutiveRotations === 1
-				? ROTATION_WEIGHTS.consecutiveSecondRotationPenalty
+				? weights.consecutiveSecondRotationPenalty
 				: 0;
 	return (
 		metrics.currentOpportunityDebt * weights.opportunityDebt +

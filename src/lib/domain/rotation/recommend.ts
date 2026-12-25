@@ -1,6 +1,5 @@
 import { explainCandidate } from './explain';
-import { candidateMetrics, scoreCandidate } from './score';
-import { ROTATION_WEIGHTS } from './score';
+import { candidateMetrics, ROTATION_WEIGHTS, scoreCandidate } from './score';
 import type {
 	RankedCandidate,
 	RotationPlayerInput,
