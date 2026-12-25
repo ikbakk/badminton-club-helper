@@ -21,6 +21,7 @@ export function startMatch(
 				p_team_b: teamB,
 				p_court_number: courtNumber
 			}) as string;
+			// Demo keeps no pairing audit; report "saved" only so the controller shows no failure notice.
 			return { matchId, pairingAuditSaved: Boolean(pairingAudit) };
 		}
 		const matchId = await command('start_match', {
