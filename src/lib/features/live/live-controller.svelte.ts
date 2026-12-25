@@ -140,13 +140,14 @@ export class LiveController {
 		await this.queryClient.invalidateQueries({ queryKey: this.queryKey }, { cancelRefetch: false });
 	}
 
-	private async runCommand(label: string, action: () => Promise<unknown>, waitForRefresh = true) {
-		if (this.pending) return false;
-		if (!this.online) {
-			this.notify('Koneksi terputus. Menampilkan kondisi sesi terakhir yang tersimpan.');
-			return false;
-		}
-		this.pending = label;
+	/** Shared runner: offline check, busy tracking via `begin`/`end`, error notice. */
+	private async execute(
+		begin: () => boolean,
+		end: () => void,
+		action: () => Promise<unknown>,
+		waitForRefresh: boolean
+	) {
+		if (!begin()) return false;
 		try {
 			await this.runMutation(action, true, waitForRefresh);
 			return true;
@@ -154,60 +155,83 @@ export class LiveController {
 			this.notify(errorMessage(error, 'Perubahan belum tersimpan. Coba lagi.'));
 			return false;
 		} finally {
-			this.pending = '';
+			end();
 		}
 	}
 
-	private async runMatchCommand(
+	private offlineBlocked() {
+		if (this.online) return false;
+		this.notify('Koneksi terputus. Menampilkan kondisi sesi terakhir yang tersimpan.');
+		return true;
+	}
+
+	private runCommand(label: string, action: () => Promise<unknown>, waitForRefresh = true) {
+		return this.execute(
+			() => {
+				if (this.pending || this.offlineBlocked()) return false;
+				this.pending = label;
+				return true;
+			},
+			() => {
+				this.pending = '';
+			},
+			action,
+			waitForRefresh
+		);
+	}
+
+	private runMatchCommand(
 		matchId: string,
 		label: string,
 		action: () => Promise<unknown>,
 		waitForRefresh = true
 	) {
-		if (this.matchPending[matchId]) return false;
-		if (!this.online) {
-			this.notify('Koneksi terputus. Menampilkan kondisi sesi terakhir yang tersimpan.');
-			return false;
-		}
-		this.matchPending = { ...this.matchPending, [matchId]: label };
-		try {
-			await this.runMutation(action, true, waitForRefresh);
-			return true;
-		} catch (error) {
-			this.notify(errorMessage(error, 'Perubahan belum tersimpan. Coba lagi.'));
-			return false;
-		} finally {
-			const remaining = { ...this.matchPending };
-			delete remaining[matchId];
-			this.matchPending = remaining;
-		}
-	}
-
-	checkIn(playerId: string) {
-		if (!this.session || !this.adminAuthorized) return Promise.resolve(false);
-		return this.runCommand('Mencatat pemain hadir…', () =>
-			checkInPlayer(this.session!.id, playerId)
+		return this.execute(
+			() => {
+				if (this.matchPending[matchId] || this.offlineBlocked()) return false;
+				this.matchPending = { ...this.matchPending, [matchId]: label };
+				return true;
+			},
+			() => {
+				const remaining = { ...this.matchPending };
+				delete remaining[matchId];
+				this.matchPending = remaining;
+			},
+			action,
+			waitForRefresh
 		);
 	}
 
+	/** The live session when the caller may write to it, else null. */
+	private get writable(): LiveSession | null {
+		return this.adminAuthorized ? this.session : null;
+	}
+
+	checkIn(playerId: string) {
+		const session = this.writable;
+		if (!session) return Promise.resolve(false);
+		return this.runCommand('Mencatat pemain hadir…', () => checkInPlayer(session.id, playerId));
+	}
+
 	checkInMany(playerIds: string[]) {
-		if (!this.session || !this.adminAuthorized || !playerIds.length) return Promise.resolve(false);
+		const session = this.writable;
+		if (!session || !playerIds.length) return Promise.resolve(false);
 		return this.runCommand(`Mencatat ${playerIds.length} pemain hadir…`, () =>
-			checkInPlayers(this.session!.id, playerIds)
+			checkInPlayers(session.id, playerIds)
 		);
 	}
 
 	addGuest(name: string) {
-		if (!this.session || !this.adminAuthorized) return Promise.resolve(false);
-		return this.runCommand('Menambahkan pemain tamu…', () =>
-			addGuestAndCheckIn(this.session!.id, name)
-		);
+		const session = this.writable;
+		if (!session) return Promise.resolve(false);
+		return this.runCommand('Menambahkan pemain tamu…', () => addGuestAndCheckIn(session.id, name));
 	}
 
 	setStatus(participantId: string, status: ParticipantStatus) {
-		if (!this.session || !this.adminAuthorized) return Promise.resolve(false);
+		const session = this.writable;
+		if (!session) return Promise.resolve(false);
 		return this.runCommand('Memperbarui status pemain…', () =>
-			changeParticipantStatus(this.session!.id, participantId, status)
+			changeParticipantStatus(session.id, participantId, status)
 		);
 	}
 
@@ -261,10 +285,11 @@ export class LiveController {
 		pairingAudit?: { recommended: PairingOption; options: PairingOption[] },
 		courtNumber = 1
 	) {
-		if (!this.session || !this.adminAuthorized) return Promise.resolve(false);
+		const session = this.writable;
+		if (!session) return Promise.resolve(false);
 		return this.runCommand('Memulai match…', async () => {
 			const result = await startMatch(
-				this.session!.id,
+				session.id,
 				teamA,
 				teamB,
 				recommendationId,
@@ -294,21 +319,24 @@ export class LiveController {
 	}
 
 	startSetThree(matchId: string) {
-		if (!this.session || !this.adminAuthorized) return Promise.resolve(false);
+		const session = this.writable;
+		if (!session) return Promise.resolve(false);
 		return this.runMatchCommand(matchId, 'Menyiapkan Set 3…', () =>
-			startDeciderSet(this.session!.id, matchId)
+			startDeciderSet(session.id, matchId)
 		);
 	}
 
 	finishTiedMatch(matchId: string) {
-		if (!this.session || !this.adminAuthorized) return Promise.resolve(false);
+		const session = this.writable;
+		if (!session) return Promise.resolve(false);
 		return this.runMatchCommand(matchId, 'Mengakhiri match 1–1…', () =>
-			finishTiedMatchCommand(this.session!.id, matchId)
+			finishTiedMatchCommand(session.id, matchId)
 		);
 	}
 
 	completeSet(matchId: string, teamA: number, teamB: number) {
-		if (!this.session || !this.adminAuthorized) return Promise.resolve(false);
+		const session = this.writable;
+		if (!session) return Promise.resolve(false);
 		const set = this.activeMatches
 			.find((match) => match.id === matchId)
 			?.sets.find((candidate) => candidate.status === 'IN_PROGRESS');
@@ -316,19 +344,20 @@ export class LiveController {
 		return this.runMatchCommand(
 			matchId,
 			'Menyimpan skor…',
-			() => completeSet(this.session!.id, this.session!.club_id, set.id, teamA, teamB),
+			() => completeSet(session.id, session.club_id, set.id, teamA, teamB),
 			false
 		);
 	}
 
 	correctSet(matchId: string, setNumber: 1 | 2 | 3, teamA: number, teamB: number) {
-		if (!this.session || !this.adminAuthorized) return Promise.resolve(false);
+		const session = this.writable;
+		if (!session) return Promise.resolve(false);
 		const set = this.activeMatches
 			.find((match) => match.id === matchId)
 			?.sets.find((candidate) => candidate.setNumber === setNumber);
 		if (!set) return Promise.resolve(false);
 		return this.runMatchCommand(matchId, 'Memperbaiki skor…', () =>
-			correctCompletedSet(this.session!.club_id, set.id, teamA, teamB)
+			correctCompletedSet(session.club_id, set.id, teamA, teamB)
 		);
 	}
 
@@ -338,29 +367,26 @@ export class LiveController {
 		replacementPlayerId: string,
 		outgoingStatus: 'RESTING' | 'OUT' | 'LEFT'
 	) {
-		if (!this.session || !this.adminAuthorized) return Promise.resolve(false);
+		const session = this.writable;
+		if (!session) return Promise.resolve(false);
 		return this.runMatchCommand(matchId, 'Memperbarui susunan set…', () =>
-			substitutePlayer(
-				this.session!.id,
-				matchId,
-				outgoingPlayerId,
-				replacementPlayerId,
-				outgoingStatus
-			)
+			substitutePlayer(session.id, matchId, outgoingPlayerId, replacementPlayerId, outgoingStatus)
 		);
 	}
 
 	abandon(matchId: string) {
-		if (!this.session || !this.adminAuthorized) return Promise.resolve(false);
+		const session = this.writable;
+		if (!session) return Promise.resolve(false);
 		return this.runMatchCommand(matchId, 'Membatalkan match…', () =>
-			abandonMatch(this.session!.id, matchId)
+			abandonMatch(session.id, matchId)
 		);
 	}
 
 	setLeaveAfterMatch(participantId: string, leaveAfterMatch: boolean) {
-		if (!this.session || !this.adminAuthorized) return Promise.resolve(false);
+		const session = this.writable;
+		if (!session) return Promise.resolve(false);
 		return this.runCommand('Menyimpan status pulang…', () =>
-			setLeaveAfterMatch(this.session!.id, participantId, leaveAfterMatch)
+			setLeaveAfterMatch(session.id, participantId, leaveAfterMatch)
 		);
 	}
 
