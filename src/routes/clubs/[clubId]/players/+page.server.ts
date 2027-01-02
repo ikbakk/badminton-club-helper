@@ -15,6 +15,7 @@ export const load: PageServerLoad = async (event) => {
 			? createRequestSupabase(event)
 			: null;
 	const adminRows = await supabase?.rpc('club_roster', { p_club_id: event.params.clubId });
+	if (adminRows?.error) console.error('Server read failed:', adminRows.error.message);
 
 	return {
 		initialAdminRoster: (adminRows?.error ? undefined : adminRows?.data) as
