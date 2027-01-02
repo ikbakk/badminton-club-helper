@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { clubHref, selectedClubId } from '$lib/club-context';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import type { Snippet } from 'svelte';
 	import { getClub, type Club } from '$lib/data/dashboard';
 	import { prefetchNavigation } from '$lib/data/navigation-queries';
@@ -110,9 +110,11 @@
 			active = false;
 		};
 	});
-	$effect(() =>
-		onaccesschange?.(currentClubAccess?.id === selectedClubId() ? currentClubAccess : null)
-	);
+	$effect(() => {
+		const access = currentClubAccess?.id === selectedClubId() ? currentClubAccess : null;
+		// Untracked: handlers read and write page state, which would rerun this effect forever.
+		untrack(() => onaccesschange?.(access));
+	});
 </script>
 
 <div class="app-shell">
