@@ -224,7 +224,7 @@ test('validated recovery link saves only matching passwords and returns to sign-
 		})
 	).toString('base64url');
 	const session = {
-		access_token: `${header}.${payload}.e2e-signature`,
+		access_token: `${header}.${payload}.ZTJlLXNpZ25hdHVyZQ`,
 		refresh_token: 'test-refresh',
 		token_type: 'bearer',
 		expires_in: 3600,

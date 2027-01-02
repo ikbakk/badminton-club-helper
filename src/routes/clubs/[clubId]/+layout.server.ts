@@ -16,7 +16,13 @@ export const load: LayoutServerLoad = async (event) => {
 				const supabase = createRequestSupabase(event);
 				if (!supabase) return null;
 				const { data, error } = await supabase.auth.getClaims();
-				if (error) throw error;
+				if (error) {
+					// A rejected sign-in means signed out. Anything else is a failed read.
+					const status = error.status ?? 0;
+					if (status < 400 || status >= 500 || status === 429) throw error;
+					console.error('Sign-in rejected:', error.message);
+					return null;
+				}
 				if (!data?.claims?.sub) return null;
 				const clubs = await supabase.rpc('my_club');
 				if (clubs.error) throw clubs.error;

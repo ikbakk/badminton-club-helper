@@ -11,6 +11,7 @@
 	import CheckInSheet from '$lib/components/live/CheckInSheet.svelte';
 	import LoadingSkeleton from '$lib/components/ui/LoadingSkeleton.svelte';
 	import CourtDialog from '$lib/components/ui/CourtDialog.svelte';
+	import QueryNotice from '$lib/components/ui/QueryNotice.svelte';
 	import AppShell from '$lib/components/ui/AppShell.svelte';
 	import {
 		hasLegacyBrowserSession,
@@ -103,6 +104,9 @@
 		untrack(() => data.initialRoster ?? [])
 	);
 	let publicHistory = $state<PublicSessionHistory[]>(untrack(() => data.initialHistory ?? []));
+	let historyKnown = $state(untrack(() => data.initialHistory !== undefined));
+	let publicFailed = $state(false);
+	let publicFetching = $state(false);
 	let fundSummary = $state<PublicFundSummary | null>(null);
 	let roster = $state<RosterPlayer[]>(untrack(() => data.roster ?? []));
 	let live = new LiveController(
@@ -240,19 +244,30 @@
 	}
 
 	async function refreshPublic() {
-		const club = await getPublicClub();
-		if (!club) {
-			publicClub = null;
-			publicHistory = [];
-			fundSummary = null;
-			publicRoster = [];
-			return;
+		publicFetching = true;
+		try {
+			const club = await getPublicClub();
+			publicClub = club;
+			if (!club) {
+				publicHistory = [];
+				fundSummary = null;
+				publicRoster = [];
+			} else {
+				// The fund summary is read on its own so its failure cannot drop the rest.
+				void getPublicFundSummary()
+					.then((fund) => (fundSummary = fund))
+					.catch(() => (fundSummary = null));
+				publicHistory = await getPublicSessionHistory();
+			}
+			historyKnown = true;
+			if (club) publicRoster = await getPublicRoster(club.id);
+			publicFailed = false;
+		} catch (error) {
+			publicFailed = true;
+			notifyError(error, 'Data klub belum bisa dimuat. Coba lagi.');
+		} finally {
+			publicFetching = false;
 		}
-		const [history, fund] = await Promise.all([getPublicSessionHistory(), getPublicFundSummary()]);
-		publicClub = club;
-		publicHistory = history;
-		fundSummary = fund;
-		publicRoster = club ? await getPublicRoster(club.id) : [];
 	}
 
 	async function passwordLogin() {
@@ -461,9 +476,7 @@
 		void (async () => {
 			online = navigator.onLine;
 			live.setOnline(online);
-			void refreshPublic().catch((error) =>
-				notifyError(error, 'Data klub belum bisa dimuat. Coba lagi.')
-			);
+			void refreshPublic();
 			if (!initialUserEmail && hasLegacyBrowserSession()) {
 				manualAuthInProgress = true;
 				try {
@@ -691,6 +704,12 @@
 				}).format(liveQuery.dataUpdatedAt)}{liveQuery.isFetching ? ' · memperbarui…' : ''}
 			{/if}
 		</p>
+		<QueryNotice
+			failed={publicFailed}
+			hasData={historyKnown}
+			retry={refreshPublic}
+			fetching={publicFetching}
+		/>
 		<LiveSessionPanel
 			{session}
 			{participants}
@@ -702,6 +721,7 @@
 			{pending}
 			pendingForMatch={(matchId) => live.pendingForMatch(matchId)}
 			recentSessions={publicHistory}
+			historyUnavailable={publicFailed && !historyKnown}
 			onadminlogin={() => (adminLoginOpen = true)}
 			onstartsession={createSession}
 			oncheckin={() => (showCheckIn = true)}

@@ -52,6 +52,8 @@
 	let activity: PublicFundActivity[] = $derived(fundQuery.data?.activity ?? []);
 	let sessions = $state<FinanceSession[]>(untrack(() => data.initialFinanceSessions ?? []));
 	let attendees = $state<Record<string, FinanceSessionAttendee[]>>({});
+	let sessionsFailed = $state(false);
+	let sessionsFetching = $state(false);
 	let expandedSession = $state('');
 	let openingSession = $state('');
 	let loading = $derived(fundQuery.isPending);
@@ -104,13 +106,25 @@
 		try {
 			await refreshAdminFund();
 		} catch (error) {
-			notice = error instanceof Error ? error.message : 'Data pengelolaan kas belum dapat dimuat.';
+			// A failed session list has its own notice with retry.
+			if (!sessionsFailed)
+				notice =
+					error instanceof Error ? error.message : 'Data pengelolaan kas belum dapat dimuat.';
 		}
 	}
 
 	async function refreshAdminFund() {
 		if (!club?.is_club_admin) return;
-		sessions = await getFinanceSessions(club.id);
+		sessionsFetching = true;
+		try {
+			sessions = await getFinanceSessions(club.id);
+			sessionsFailed = false;
+		} catch (error) {
+			sessionsFailed = true;
+			throw error;
+		} finally {
+			sessionsFetching = false;
+		}
 		if (expandedSession) {
 			attendees = {
 				...attendees,
@@ -299,6 +313,12 @@
 				</section>
 				{#if canManage}<section class="mt-8 border-t border-[#d6ddd3] pt-5">
 						<h2 class="text-xl font-bold">Status pembayaran sesi</h2>
+						<QueryNotice
+							failed={sessionsFailed}
+							hasData={sessions.length > 0}
+							retry={() => refreshAdminFund().catch(() => undefined)}
+							fetching={sessionsFetching}
+						/>
 						{#if filteredSessions.length}<ul
 								class="mt-4 divide-y divide-[#b9c5bb] border border-[#d6ddd3] bg-[#fffaf0]"
 							>
@@ -344,7 +364,9 @@
 													</li>{/each}
 											</ul>{/if}
 									</li>{/each}
-							</ul>{:else}<p class="mt-4 border-y border-[#d6ddd3] py-5 text-sm text-[#527169]">
+							</ul>{:else if !sessionsFailed}<p
+								class="mt-4 border-y border-[#d6ddd3] py-5 text-sm text-[#527169]"
+							>
 								Sesi yang ditutup dan sudah ditetapkan biayanya akan muncul di sini.
 							</p>{/if}
 					</section>{/if}

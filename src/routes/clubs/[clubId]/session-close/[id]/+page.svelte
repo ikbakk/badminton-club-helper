@@ -352,14 +352,14 @@
 			<p class="text-sm font-bold text-[#527169]">Memuat rekap malam ini…</p>
 			<div class="mt-3 h-3 animate-pulse bg-[#d9e2da]"></div>
 		</section>
-	{:else if !session}
+	{:else if !session && !closeQuery.isError}
 		<section class="mt-6 border-y border-[#d6ddd3] py-6">
 			<h1 class="text-3xl font-bold tracking-[-0.035em]">Sesi tidak ditemukan</h1>
 			<p class="mt-3 text-sm leading-6 text-[#527169]">
 				Sesi mungkin belum ditutup atau sudah dihapus.
 			</p>
 		</section>
-	{:else}
+	{:else if session}
 		<header
 			class="mt-6 rounded-[10px] border border-[#163630] bg-[#163630] px-5 py-6 text-[#fffaf0] shadow-[0_12px_28px_rgba(22,54,48,0.16)]"
 		>

@@ -27,6 +27,7 @@
 		pendingForMatch = () => '',
 		suggestedPlayers = [],
 		recentSessions = [],
+		historyUnavailable = false,
 		onadminlogin,
 		onstartsession,
 		oncheckin,
@@ -53,6 +54,7 @@
 		pendingForMatch?: (matchId: string) => string;
 		suggestedPlayers?: string[];
 		recentSessions?: PublicSessionHistory[];
+		historyUnavailable?: boolean;
 		onadminlogin: () => void;
 		onstartsession: (courtCount: number, mode: 'ASSISTED' | 'MANUAL', countKok: boolean) => void;
 		oncheckin: () => void;
@@ -169,7 +171,7 @@
 					Buka sesi ketika pemain pertama datang. Setelah itu, Live berubah menjadi papan lapangan
 					yang hanya menunjukkan apa yang perlu dilakukan berikutnya.
 				</p>
-				{#if canManage && recentSessions.length === 0}
+				{#if canManage && !historyUnavailable && recentSessions.length === 0}
 					<section class="mt-5 border-t border-[#b9c5bb] pt-4" aria-label="Panduan sesi pertama">
 						<h3 class="text-lg font-black">Sesi pertama klubmu</h3>
 						<ol class="mt-2 list-decimal space-y-2 pl-5 text-sm leading-6 text-[#527169]">
@@ -234,27 +236,30 @@
 					</div>{:else}<AppButton class="mt-7" onclick={onadminlogin}>Masuk sebagai admin</AppButton
 					>{/if}
 			</div>
-			<div
-				class="grid content-start gap-6 border-t border-[#b9c5bb] bg-[#e5ece5] p-6 sm:p-9 lg:border-t-0 lg:border-l"
-			>
-				<div>
-					<b class="block text-3xl font-black tabular-nums">{recentClosedSessions.length}</b><span
-						class="mt-1 block text-xs font-black tracking-[0.1em] text-[#527169]">SESI TERBARU</span
-					>
-				</div>
-				{#if recentClosedSessions.length}<div class="border-t border-[#b9c5bb]">
-						{#each recentClosedSessions as recentSession (recentSession.id)}<div
-								class="flex justify-between gap-3 border-b border-[#b9c5bb] py-3 text-sm"
-							>
-								<b>{sessionDate(recentSession.started_at)}</b><span
-									class="text-right font-bold text-[#527169]"
-									>{recentSession.attendance} pemain</span
+			{#if !historyUnavailable}
+				<div
+					class="grid content-start gap-6 border-t border-[#b9c5bb] bg-[#e5ece5] p-6 sm:p-9 lg:border-t-0 lg:border-l"
+				>
+					<div>
+						<b class="block text-3xl font-black tabular-nums">{recentClosedSessions.length}</b><span
+							class="mt-1 block text-xs font-black tracking-[0.1em] text-[#527169]"
+							>SESI TERBARU</span
+						>
+					</div>
+					{#if recentClosedSessions.length}<div class="border-t border-[#b9c5bb]">
+							{#each recentClosedSessions as recentSession (recentSession.id)}<div
+									class="flex justify-between gap-3 border-b border-[#b9c5bb] py-3 text-sm"
 								>
-							</div>{/each}
-					</div>{:else}<p class="border-t border-[#b9c5bb] pt-4 text-sm leading-6 text-[#527169]">
-						Belum ada sesi tercatat. Sesi pertama akan menjadi titik awal arsip klub.
-					</p>{/if}
-			</div>
+									<b>{sessionDate(recentSession.started_at)}</b><span
+										class="text-right font-bold text-[#527169]"
+										>{recentSession.attendance} pemain</span
+									>
+								</div>{/each}
+						</div>{:else}<p class="border-t border-[#b9c5bb] pt-4 text-sm leading-6 text-[#527169]">
+							Belum ada sesi tercatat. Sesi pertama akan menjadi titik awal arsip klub.
+						</p>{/if}
+				</div>
+			{/if}
 		</div>
 	</section>
 {:else}
