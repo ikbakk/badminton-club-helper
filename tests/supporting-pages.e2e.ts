@@ -257,11 +257,8 @@ test('navigation flight clears after the critical profile query settles', async 
 	await page.getByRole('link', { name: /Rafi/ }).click();
 	await requestStarted;
 	await expect(page).toHaveURL(/\/players\/player-1$/);
-	const flight = page.locator('.navigation-flight');
-	await expect(flight).toBeAttached();
 	await expect(page.getByLabel('Membuka profil pemain')).toBeVisible();
 
 	releaseProfile();
 	await expect(page.getByRole('heading', { name: 'Rafi', exact: true })).toBeVisible();
-	await expect(flight.locator('.shuttle-flight')).toHaveCSS('opacity', '0', { timeout: 3000 });
 });

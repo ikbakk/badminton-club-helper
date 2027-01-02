@@ -12,6 +12,8 @@ export function createRequestSupabase(event: Pick<RequestEvent, 'cookies' | 'set
 	const key = env.PUBLIC_SUPABASE_ANON_KEY;
 	if (!url || !key) return null;
 	const client = createServerClient(url, key, {
+		// Retries would hold up page navigation; the browser query retries after a failed read.
+		db: { retry: false },
 		cookies: {
 			getAll: () => event.cookies.getAll(),
 			setAll: (cookiesToSet) => {

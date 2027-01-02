@@ -23,7 +23,7 @@
 	} from '$lib/data/dashboard';
 
 	let { data }: PageProps = $props();
-	let club = $state<Club | null>(untrack(() => data.clubAccess));
+	let club = $state<Club | null>(untrack(() => data.clubAccess ?? null));
 	const clubId = selectedClubId();
 	const rosterQuery = createQuery(() => ({
 		...rosterOptions(clubId),

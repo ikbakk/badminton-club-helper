@@ -30,7 +30,7 @@
 	import type { PageProps } from './$types';
 	let { params, data }: PageProps = $props();
 	const clubId = selectedClubId();
-	let club = $state<Club | null>(untrack(() => data.clubAccess));
+	let club = $state<Club | null>(untrack(() => data.clubAccess ?? null));
 	const detailQuery = createQuery(() => ({
 		queryKey: publicSurfaceKey(clubId, 'session', params.id),
 		meta: { navigationCritical: true },
