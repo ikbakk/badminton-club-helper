@@ -1,3 +1,4 @@
+import { readOrUndefined } from '$lib/server/safe-read';
 import { createRequestSupabase } from '$lib/server/supabase';
 import type { FinanceSession } from '$lib/data/dashboard';
 import type { PageServerLoad } from './$types';
@@ -10,9 +11,9 @@ import {
 export const load: PageServerLoad = async (event) => {
 	const clubId = event.params.clubId;
 	const [club, fund, paymentDestinations] = await Promise.all([
-		loadPublicClub(event, clubId),
-		loadPublicFund(event, clubId),
-		loadPublicPaymentDestinations(event, clubId)
+		readOrUndefined(loadPublicClub(event, clubId)),
+		readOrUndefined(loadPublicFund(event, clubId)),
+		readOrUndefined(loadPublicPaymentDestinations(event, clubId))
 	]);
 	const { clubAccess } = await event.parent();
 	const supabase =
@@ -20,11 +21,11 @@ export const load: PageServerLoad = async (event) => {
 			? createRequestSupabase(event)
 			: null;
 	const adminRows = await supabase?.rpc('finance_sessions', { p_club_id: event.params.clubId });
-	if (adminRows?.error) throw adminRows.error;
 
 	return {
-		initialFinanceSessions: adminRows?.data as FinanceSession[] | undefined,
-		initialFund: { club, ...fund },
+		initialFinanceSessions: (adminRows?.error ? undefined : adminRows?.data) as
+			FinanceSession[] | undefined,
+		initialFund: club !== undefined && fund ? { club, ...fund } : undefined,
 		initialPaymentDestinations: paymentDestinations,
 		initialDataUpdatedAt: clubId === 'demo' ? 0 : Date.now()
 	};

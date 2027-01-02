@@ -92,19 +92,19 @@
 	let tab = $state<Tab>('live');
 	let email = $state('');
 	let password = $state('');
-	let userEmail = $state<string | null>(untrack(() => data.userEmail));
-	let club = $state<Club | null>(untrack(() => data.club));
-	const initialUserEmail = untrack(() => data.userEmail);
-	const initialAuthAccessState = untrack(() => data.authAccessState);
+	let userEmail = $state<string | null>(untrack(() => data.userEmail ?? null));
+	let club = $state<Club | null>(untrack(() => data.club ?? null));
+	const initialUserEmail = untrack(() => data.userEmail ?? null);
+	const initialAuthAccessState = untrack(() => data.authAccessState ?? 'idle');
 	let publicClub = $state<{ id: string; name: string } | null>(
-		untrack(() => data.initialPublicClub)
+		untrack(() => data.initialPublicClub ?? null)
 	);
 	let publicRoster = $state<{ id: string; display_name: string }[]>(
-		untrack(() => data.initialRoster)
+		untrack(() => data.initialRoster ?? [])
 	);
-	let publicHistory = $state<PublicSessionHistory[]>(untrack(() => data.initialHistory));
+	let publicHistory = $state<PublicSessionHistory[]>(untrack(() => data.initialHistory ?? []));
 	let fundSummary = $state<PublicFundSummary | null>(null);
-	let roster = $state<RosterPlayer[]>(untrack(() => data.roster));
+	let roster = $state<RosterPlayer[]>(untrack(() => data.roster ?? []));
 	let live = new LiveController(
 		(message) => toast.error(message),
 		queryClient,
@@ -121,7 +121,7 @@
 	let playerName = $state('');
 	let adminLoginOpen = $state(false);
 	let authAccessState = $state<'idle' | 'signing-in' | 'checking' | 'ready' | 'denied' | 'error'>(
-		untrack(() => data.authAccessState)
+		untrack(() => data.authAccessState ?? 'idle')
 	);
 	let manualAuthInProgress = false;
 	let showCheckIn = $state(false);
@@ -138,12 +138,14 @@
 
 	$effect(() => {
 		const initial = data;
-		userEmail = initial.userEmail;
-		club = initial.club;
-		roster = initial.roster;
+		// The server could not check access; keep what the browser has loaded.
+		if (initial.authAccessState === undefined) return;
+		userEmail = initial.userEmail ?? null;
+		club = initial.club ?? null;
+		roster = initial.roster ?? [];
 		authAccessState = initial.authAccessState;
 		live.setAdminAuthorized(Boolean(initial.club?.is_club_admin));
-		if (browser) setCachedClub(initial.club);
+		if (browser) setCachedClub(initial.club ?? null);
 	});
 
 	function notifyError(error: unknown, fallback: string) {

@@ -309,7 +309,8 @@ export async function loadClubSettingsPage(event: RequestEvent, clubId: string) 
 	const supabase = createRequestSupabase(event);
 	if (!supabase) return { account: { club: null, publicClub, email: null }, settings: null };
 	const claimsResult = await supabase.auth.getClaims();
-	const claims = claimsResult.error ? null : claimsResult.data?.claims;
+	if (claimsResult.error) throw claimsResult.error;
+	const claims = claimsResult.data?.claims;
 	const userId = typeof claims?.sub === 'string' ? claims.sub : null;
 	const email = typeof claims?.email === 'string' ? claims.email : null;
 	if (!userId) return { account: { club: null, publicClub, email }, settings: null };

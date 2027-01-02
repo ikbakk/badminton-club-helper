@@ -33,7 +33,7 @@
 		initialDataUpdatedAt: data.initialDataUpdatedAt,
 		enabled: browser
 	}));
-	let club = $state<Club | null>(untrack(() => data.clubAccess));
+	let club = $state<Club | null>(untrack(() => data.clubAccess ?? null));
 	let publicClub = $derived(fundQuery.data?.club ?? null);
 	let clubName = $derived(club?.name ?? publicClub?.name ?? 'Klub');
 

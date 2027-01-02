@@ -34,7 +34,7 @@
 
 	import type { PageProps } from './$types';
 	let { params, data }: PageProps = $props();
-	let club = $state<Club | null>(untrack(() => data.clubAccess));
+	let club = $state<Club | null>(untrack(() => data.clubAccess ?? null));
 
 	const clubId = selectedClubId();
 	const closeQuery = createQuery(() => ({
